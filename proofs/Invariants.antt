@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use Ok, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
+from Rattle.threads.specs use Fold, Partition
 from Rattle.threads_pieces.specs use Paired
 from std.List use map, ◌++◌
 
@@ -10,5 +11,26 @@ fallible-try_map generics = record {
   loop-answer = λ now. record {
     all : Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out)
         now.args.items.now (map Ok now.values ++ now.answer-iterator);
+  };
+}
+
+-- Prepending the borrowed prefix to a partition of the remainder covers the input.
+abbrev pub fold-partition : (generics : _) → goal.fold-partition-given {0} generics
+fold-partition generics = record {
+  loop-rest = λ now. record {
+    done : (tail : _) → Partition (λ part. part.now) now.width tail now.rest.now
+      → Partition (λ part. part.now) now.width (now.parts ++ tail) now.args.items.now;
+  };
+}
+
+-- Any fold of the remaining summaries completes the original left fold.
+abbrev pub fold-combine : (generics : _) → goal.fold-combine-given {0} generics
+fold-combine generics = record {
+  loop-partial = λ now. record {
+    done : (result : _) →
+      Fold (λ a u b. generics.M-Fn.post now.args.merge.now (a, u) b)
+        now.acc now.partial-iterator result
+      → Fold (λ a u b. generics.M-Fn.post now.args.merge.now (a, u) b)
+        now.args.initial now.args.partials result;
   };
 }

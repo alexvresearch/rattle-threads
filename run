@@ -35,7 +35,7 @@ case "${1:-example}" in
             prove_from_source //crew:threads_crew //pieces:threads_pieces //:threads
             exit
         fi
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs crew pieces |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs crew pieces |
             with_rattle sh -ec '
                 work=$(mktemp -d)
                 cd "$work"

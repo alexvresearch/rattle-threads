@@ -1,0 +1,69 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::{Pool, fold_chunks};
+
+fn ordered(threads: usize, width: usize, values: &[usize]) -> usize {
+    // Non-associative merge exposes both chunk boundaries and merge order.
+    fold_chunks(threads, values, width, 9usize,
+        &|part: &[usize]| part.iter().sum::<usize>(),
+        &|total: usize, partial: usize| total * 10 + partial)
+}
+
+struct Tracked<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn visits(threads: usize, width: usize, values: &[usize], expected: usize) {
+    let summaries = AtomicUsize::new(0);
+    let merges = AtomicUsize::new(0);
+    let drops = AtomicUsize::new(0);
+    let answer = fold_chunks(threads, values, width, vec![99usize],
+        &|part: &[usize]| {
+            assert!(!part.is_empty());
+            assert!(part.len() <= width.max(1));
+            summaries.fetch_add(1, Relaxed);
+            (part.to_vec(), Tracked(&drops))
+        },
+        &|mut all: Vec<usize>, partial: (Vec<usize>, Tracked<'_>)| {
+            // No merge may run before all partial answers are ready.
+            assert_eq!(summaries.load(Relaxed), expected);
+            merges.fetch_add(1, Relaxed);
+            for value in partial.0 {
+                all.push(value);
+            }
+            all
+        });
+    assert_eq!(summaries.load(Relaxed), expected);
+    assert_eq!(merges.load(Relaxed), expected);
+    assert_eq!(drops.load(Relaxed), expected);
+    assert_eq!(answer[0], 99);
+    assert_eq!(&answer[1..], values);
+}
+
+fn main() {
+    let values = [1usize, 2, 3, 4, 5];
+    for threads in [0usize, 1, 2, 4, 8] {
+        // The chunks sum to 3, 7 and 5.
+        assert_eq!(ordered(threads, 2, &values), 9375);
+        assert_eq!(ordered(threads, 0, &values), 912345);
+        assert_eq!(ordered(threads, 1, &values), 912345);
+        assert_eq!(ordered(threads, usize::MAX, &values), 105);
+        visits(threads, 0, &[], 0);
+        visits(threads, 0, &values, 5);
+        visits(threads, 2, &values, 3);
+        visits(threads, 2, &values[..4], 2);
+        visits(threads, usize::MAX, &values, 1);
+        let pool = Pool::new(threads);
+        let nested = pool.join(
+            || ordered(threads, 2, &values),
+            || fold_chunks(threads, &values, 3, 0usize,
+                &|part: &[usize]| ordered(threads, 2, part),
+                &|sum: usize, partial: usize| sum + partial),
+        );
+        assert_eq!(nested, (9375, 933 + 99));
+        println!("budget {threads} ordered chunk folds and nested calls ok");
+    }
+}

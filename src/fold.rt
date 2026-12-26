@@ -1,0 +1,68 @@
+ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Rattle.threads.specs use Fold, Partition };
+ghost { from Rattle.threads_pieces.specs use Paired };
+ghost { from native.List use length };
+ghost { from std.List use List };
+
+/// Summarize consecutive, nonempty chunks in parallel, then merge their
+/// answers on the caller from left to right, starting with `initial`.
+/// Width zero means one. An empty input returns `initial` without callbacks.
+#[never_panics]
+pub fn fold_chunks<T, U, A, F, M>(
+    threads: usize, items: &[T], width: usize, initial: A, summarize: &F, merge: &M,
+) -> A
+where
+    T: Sync,
+    U: Drop + Send,
+    F: Fn<0>(&[T]) -> U + Sync,
+    M: Fn<0>(A, U) -> A,
+    requires accepts { (part : _) → 0 < length part.now → length part.now ≤ max width 1 → F-Fn.pre summarize.now part }
+    requires combines { (args : _) → M-Fn.pre merge.now args }
+    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    requires safe_merge { (call : _) (it : _) (args : _) → M-Fn.call-allows call it args panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures ordered {
+        (parts : List _) × (partials : List U)
+        × Paired (λ part value. F-Fn.post summarize.now part value) parts partials
+        × Partition (λ part. part.now) (max width 1) parts items.now
+        × Fold (λ a u b. M-Fn.post merge.now (a, u) b) initial partials result
+    }
+{
+    let parts = partition(items, width.max(1));
+    let partials = threads_pieces::map(threads, &parts, &|chunk: &&[T]|
+        requires ready { F-Fn.pre summarize.now chunk.now }
+        ensures { F-Fn.post summarize.now chunk.now result }
+        panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+    { summarize(*chunk) });
+    combine(partials, initial, merge)
+}
+
+#[never_panics]
+fn partition<T>(items: &[T], width: usize) -> Vec<&[T]>
+    requires positive { 0 < width }
+    ensures { Partition (λ part. part.now) width result items.now }
+{
+    let mut parts = Vec::new();
+    let mut rest = items;
+    while !rest.is_empty() {
+        let len = rest.len().min(width);
+        let (part, tail) = rest.split_at(len);
+        parts.push(part);
+        rest = tail;
+    }
+    parts
+}
+
+#[never_panics]
+fn combine<U: Drop, A, M: Fn<0>(A, U) -> A>(partials: Vec<U>, initial: A, merge: &M) -> A
+    requires combines { (args : _) → M-Fn.pre merge.now args }
+    requires safe_merge { (call : _) (it : _) (args : _) → M-Fn.call-allows call it args panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { Fold (λ a u b. M-Fn.post merge.now (a, u) b) initial partials result }
+{
+    let mut acc = initial;
+    for partial in partials {
+        acc = merge(acc, partial);
+    }
+    acc
+}

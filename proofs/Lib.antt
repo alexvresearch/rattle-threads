@@ -1,10 +1,12 @@
 from RattleGenerated.Prelude use Ok, Result, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
+from Prim.Native.Nat use ℕ, min, ◌<◌, ◌≤◌
+from Rattle.threads.specs use Fold, Partition
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
-from Rattle.threads_pieces.specs use Paired, chunk
-from native.List use length
-from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from Rattle.threads_pieces.specs use Every, Paired, chunk
+from native.List use drop, length, length-take_of_le, take
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
@@ -81,3 +83,94 @@ fallible-try_map-returns-clause-success g it = λ values returned.
     all-ok post it.args.items.now values (subst (Paired post it.args.items.now)
       (ap (λ tail. map Ok it.loop-answer.values ++ tail) none ∙ append-nil _ ∙ ap (map Ok) same)
       it.loop-answer.invariant.all)
+
+-- Partition produces only valid arguments for the summary function.
+ready-parts {ℓ} : {T B : Type 0} (read : B → List T) (P : B → Type ℓ) (width : ℕ)
+    (parts : List B) (items : List T) → 0 < width → Partition read width parts items
+    → ((part : B) → 0 < length (read part) → length (read part) ≤ width → P part) → Every P parts
+ready-parts read P width [] items positive cover accepts = tt
+ready-parts read P width (part ∷ parts) items positive (some, first, later) accepts =
+    let len = min (length items) width in
+    let size = ap length first ∙ length-take_of_le len items (omega) in
+    (accepts part (omega only (positive, some, size)) (omega only size),
+      ready-parts read P width parts (drop len items) positive later accepts)
+
+-- Transfer the map callback's postcondition to the underlying summary.
+paired-post {ℓ} : {B U : Type 0} (P : B → U → Type ℓ) (Q : B → U → Type 0)
+    (parts : List B) (partials : List U) → Paired P parts partials
+    → ((part : B) (value : U) → P part value → Q part value) → Paired Q parts partials
+paired-post P Q [] [] _ _ = tt
+paired-post P Q [] (_ ∷ _) impossible _ = absurd impossible.lower
+paired-post P Q (_ ∷ _) [] impossible _ = absurd impossible.lower
+paired-post P Q (part ∷ parts) (value ∷ partials) (first, later) post =
+    (post part value first, paired-post P Q parts partials later post)
+
+no-items : {T : Type 0} (items : List T) → length items ≡ 0 → items ≡ []
+no-items [] _ = refl
+no-items (_ ∷ _) none = absurd (omega only none)
+
+pub fold-partition-loop-rest-preserved : needs.fold-partition-loop-rest-preserved-goal
+fold-partition-loop-rest-preserved g it =
+    let rest = it.loop-rest.rest.now in
+    let width = it.args.width in
+    let part = it.split_at-part.result.0 in
+    let least : it.min-len.result ≡ min (length rest) width =
+      omega only (it.min-len.ensures.value, it.len.ensures.value) in
+    let some : 0 < length rest = grind default_tactic in
+    let first : part.now ≡ take it.min-len.result rest = grind default_tactic in
+    let back : it.split_at-part.result.1.now ≡ drop it.min-len.result rest = grind default_tactic in
+    record {
+      done = λ tail later.
+        subst (λ now. Partition (λ p. p.now) width now it.args.items.now)
+          (sym (ap (λ ps. ps ++ tail) it.push.ensures.value ∙ append_assoc it.loop-rest.parts [ part ] tail))
+          (it.loop-rest.invariant.done (part ∷ tail)
+            (some, first ∙ ap (λ n. take n rest) least,
+              subst (Partition (λ p. p.now) width tail)
+                (back ∙ ap (λ n. drop n rest) least) later));
+    }
+
+pub fold-partition-returns : needs.fold-partition-returns-goal
+fold-partition-returns g it =
+    subst (λ now. Partition (λ p. p.now) it.args.width now it.args.items.now) (append-nil _)
+      (it.loop-rest.invariant.done [] (no-items it.loop-rest.rest.now (grind default_tactic)))
+
+pub fold-combine-loop-partial-preserved : needs.fold-combine-loop-partial-preserved-goal
+fold-combine-loop-partial-preserved g it =
+    let post : g.A.Value → g.U.Value → g.A.Value → Type 0 =
+      λ a u b. g.M-Fn.post it.args.merge.now (a, u) b in
+    let first : it.loop-partial.partial-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new =
+      grind default_tactic in
+    record {
+      done = λ result later.
+        it.loop-partial.invariant.done result
+          (subst (λ xs. Fold post it.loop-partial.acc xs result) (sym first)
+            (it.merge-acc.result, grind default_tactic, later));
+    }
+
+pub fold-combine-returns : needs.fold-combine-returns-goal
+fold-combine-returns g it =
+    let none : it.loop-partial.partial-iterator ≡ [] = grind default_tactic in
+    it.loop-partial.invariant.done it.loop-partial.acc (rw none refl)
+
+pub fold-fold_chunks-closure-1-Fn-call-summarize-allowed : needs.fold-fold_chunks-closure-1-Fn-call-summarize-allowed-goal
+fold-fold_chunks-closure-1-Fn-call-summarize-allowed g it = λ does. (_, _, does)
+
+pub fold-fold_chunks-map-partials-requires-clause-accepts : needs.fold-fold_chunks-map-partials-requires-clause-accepts-goal
+fold-fold_chunks-map-partials-requires-clause-accepts g it =
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    ready-parts (λ part. part.now) _ it.max.result it.deref.result.now it.args.items.now
+      (omega only it.max.ensures.value)
+      (rw same it.partition-parts.ensures.value)
+      (λ part some short. record { lower = record {
+        ready = it.requires.accepts part some (omega only (short, it.max.ensures.value));
+      }; })
+
+pub fold-fold_chunks-returns-clause-ordered : needs.fold-fold_chunks-returns-clause-ordered-goal
+fold-fold_chunks-returns-clause-ordered g it =
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    (it.deref.result.now, it.map-partials.result,
+      paired-post _ (λ part value. g.F-Fn.post it.args.summarize.now part value)
+        it.deref.result.now it.map-partials.result it.map-partials.ensures.value
+        (λ part value post. post.lower),
+      rw same (rw it.max.ensures.value at it.partition-parts.ensures.value),
+      it.combine.ensures.value)

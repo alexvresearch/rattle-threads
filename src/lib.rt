@@ -8,8 +8,10 @@ ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_pieces.specs use Paired };
 
 mod fallible;
+mod fold;
 
 pub use fallible::try_map;
+pub use fold::fold_chunks;
 pub use threads_crew::together;
 pub use threads_pieces::{each_chunk, map};
 
