@@ -1,0 +1,94 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::Barrier;
+use std::thread;
+use threads::{Pool, map};
+
+struct Row<'a>(Vec<usize>, &'a AtomicUsize);
+
+impl<'a> Drop for Row<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+// Multiply rows [tag, i] by the same three columns. The first two outputs
+// identify the caller, round and row, even when the row is returned as an error.
+fn batch(pool: &Pool, phase: &Barrier, tag: usize, first: usize) {
+    let columns = [[1usize, 0], [0, 1], [2, 3]];
+    let mut calls = [0usize; 5];
+    let drops: Vec<_> = (0..calls.len()).map(|_| AtomicUsize::new(0)).collect();
+    let mut jobs = Vec::new();
+    for (i, count) in calls.iter_mut().enumerate() {
+        let counter = &drops[i];
+        let columns = &columns;
+        jobs.push(move || {
+            *count += 1;
+            let values = map(pool.threads(), columns, &|col: &[usize; 2]| {
+                tag * col[0] + i * col[1]
+            });
+            let row = Row(values, counter);
+            if i == first || i == first + 2 { Err(row) } else { Ok(row) }
+        });
+    }
+
+    // Only the independent callers wait. A pool job never waits for a peer.
+    phase.wait();
+    let answer = pool.try_join_all(jobs);
+    assert_eq!(calls, [1, 1, 1, 1, 1]);
+    for i in 0..calls.len() {
+        let discarded = first < calls.len() && i != first;
+        assert_eq!(drops[i].load(Relaxed), if discarded { 1 } else { 0 });
+    }
+
+    // Keep every caller's answer live until all four retries finish.
+    phase.wait();
+    let indices = [0usize, 1, 2, 3, 4];
+    let retry = map(pool.threads(), &indices, &|i: &usize| {
+        let mut row = Vec::new();
+        for col in &columns {
+            row.push(tag * col[0] + *i * col[1]);
+        }
+        row
+    });
+    phase.wait();
+    assert_eq!(retry.len(), calls.len());
+    for i in 0..calls.len() {
+        assert_eq!(retry[i], vec![tag, i, 2 * tag + 3 * i]);
+    }
+    match answer {
+        Ok(rows) => {
+            assert_eq!(first, calls.len());
+            assert_eq!(rows.len(), calls.len());
+            for (i, row) in rows.into_iter().enumerate() {
+                assert_eq!(row.0, retry[i]);
+            }
+        },
+        Err((i, row)) => {
+            assert_eq!(i, first);
+            assert_eq!(row.0, retry[first]);
+        },
+    }
+    for counter in &drops {
+        assert_eq!(counter.load(Relaxed), 1);
+    }
+}
+
+fn main() {
+    let callers = 4usize;
+    let phase = Barrier::new(callers);
+    let pool = Pool::new(3);
+    thread::scope(|scope| {
+        for caller in 0..callers {
+            let pool = &pool;
+            let phase = &phase;
+            scope.spawn(move || {
+                for turn in 0..24usize {
+                    // Two batches succeed and two reject a pair of rows each round.
+                    let first = if (caller + turn) % 2 == 0 { (turn + caller) % 3 } else { 5 };
+                    batch(pool, phase, turn * callers + caller, first);
+                }
+            });
+        }
+    });
+    println!("concurrent nested batches, ordered errors, drops and reuse ok");
+}

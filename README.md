@@ -182,6 +182,21 @@ Use `each_chunk` when you need the chunk number and no answer. Use `map_chunks_m
 
 For a verified call, `f(start, part)` must accept any nonempty chunk of at most `max(width, 1)` elements with `start + part.len() <= items.len()`. The element type must be `Send`, the answer type `Drop + Send` and the shared callback `Sync`.
 
+### Nest two matrix products (unreleased)
+
+The [coffee order example](examples/nested_products.rt) multiplies two order matrices by the same recipe matrix. Each row gives one counter’s orders for espresso, cappuccino and latte. The two output columns give espresso shots and millilitres of milk.
+
+```sh
+./run examples/nested_products.rt
+```
+
+```text
+morning [[7, 600], [8, 480], [4, 360]]
+afternoon [[6, 720], [4, 120]]
+```
+
+`pool.join` runs the morning and afternoon products. Each product calls `map` on its rows with the same budget. At budgets of one, two and four, the example compares every entry against a sequential multiplication. It prints the result for four.
+
 ### Scheduling and lifetime
 
 Thread budgets of zero and one select serial execution. Serial joins run in argument or vector order. At larger budgets, `join` and `try_join` expose exactly two jobs. A `try_join_all` batch shares the budget across the whole vector. Parallel jobs may finish in any order. Each callback must be able to finish without waiting for another job to start.
@@ -211,7 +226,7 @@ scheduling for operations that use workers.
 | Command | Scope |
 | --- | --- |
 | `./run prove` | Check the three Bazel library targets with AnTT. |
-| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [batch join](tests/try_join_all.rt), [weighted ranges](tests/weighted_chunks.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt), [chunk fold](tests/fold_chunks.rt) and [mutable chunk](tests/map_chunks_mut.rt) tests. |
+| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [batch join](tests/try_join_all.rt), [weighted ranges](tests/weighted_chunks.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt), [chunk fold](tests/fold_chunks.rt), [mutable chunk](tests/map_chunks_mut.rt) and [contention](tests/contention.rt) tests. |
 | `./run check` | Run the tests, top-level examples and proofs. |
 
 The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All six `Pool` methods, `try_map`, `try_map_in_place`, `fold_chunks` and `map_chunks_mut` rule out panics under their stated preconditions.
@@ -224,6 +239,12 @@ For `fold_chunks`, the proof connects the full partition of the input to one sum
 
 The runtime programs are built separately with `--unproved -O3`. Tests count callback invocations and drops, check nested and concurrent calls, and keep owned answers across repeated joins. These are runtime observations.
 
+Run `./run tests/contention.rt` to exercise four callers sharing one pool with a budget of three. A barrier brings the callers together before each of 24 rounds. Each submits five row jobs with `try_join_all`. Each job uses `map` to compute three columns. Two callers succeed and the other two each reject two rows.
+
+The test checks one call per row, ordered results tagged by caller and round, and the lowest failing index. It counts drops on return to check that only the returned rows or error remain live. The callers hold all four answers until everyone has recomputed their products with `map`. After releasing the answers, each caller checks that every row dropped exactly once.
+
+Only callers wait at the barrier. The test checks result ownership and reuse after a returned error. It cannot guarantee which jobs overlap, which helpers run them, or how callers share resources.
+
 ## Sources and license
 
 The worker and chunk crates come from [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor/tree/44dd715afc12b9a76c7b6d2dac240fa66396bab7) with renamed imports. The owned join adapts [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel/tree/9007e32443267dd6693ad1414f5234564f087667) to two singleton chunks. The chunk contract includes material adapted from `examples/chunks` in [Rattle](https://github.com/anthropics/rattle), copyright 2026 Anthropic PBC. The original notices are retained.
@@ -232,4 +253,4 @@ Copyright 2026 alexvresearch. Licensed under the [Apache License 2.0](LICENSE).
 
 ## Next steps
 
-Measure nested work and contention on real matrix products. Check isolation and cleanup under concurrent load before considering a change to another library’s scheduler. Panic recovery would require a toolchain that supports unwinding.
+Measure larger nested matrix products under contention on a dedicated machine before considering a change to another library’s scheduler. Panic recovery would require a toolchain that supports unwinding.

@@ -1,0 +1,49 @@
+use threads::{Pool, map};
+
+// Each order row counts espressos, cappuccinos and lattes at one counter.
+// Each recipe gives espresso shots and millilitres of milk per drink.
+fn product(pool: &Pool, orders: &[[u16; 3]], recipes: &[[u16; 2]; 3]) -> Vec<[u64; 2]> {
+    map(pool.threads(), orders, &|row: &[u16; 3]| {
+        let mut totals = [0u64; 2];
+        for k in 0..3 {
+            for j in 0..2 {
+                totals[j] += (row[k] as u64) * (recipes[k][j] as u64);
+            }
+        }
+        totals
+    })
+}
+
+// Check each output column directly, without scheduling any jobs.
+fn sequential(orders: &[[u16; 3]], recipes: &[[u16; 2]; 3]) -> Vec<[u64; 2]> {
+    let mut totals = vec![[0u64; 2]; orders.len()];
+    for j in 0..2 {
+        for i in 0..orders.len() {
+            for k in 0..3 {
+                totals[i][j] += (orders[i][k] as u64) * (recipes[k][j] as u64);
+            }
+        }
+    }
+    totals
+}
+
+fn main() {
+    let recipes = [[1u16, 0], [1, 120], [2, 240]];
+    let morning = [[2u16, 3, 1], [4, 0, 2], [1, 1, 1]];
+    let afternoon = [[0u16, 2, 2], [3, 1, 0]];
+    let expected = (sequential(&morning, &recipes), sequential(&afternoon, &recipes));
+
+    for budget in [1usize, 2, 4] {
+        let pool = Pool::new(budget);
+        let actual = pool.join(
+            || product(&pool, &morning, &recipes),
+            || product(&pool, &afternoon, &recipes),
+        );
+        assert_eq!(actual, expected);
+        if budget == 4 {
+            let (am, pm) = actual;
+            println!("morning {am:?}");
+            println!("afternoon {pm:?}");
+        }
+    }
+}
