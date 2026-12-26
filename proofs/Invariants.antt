@@ -1,9 +1,12 @@
-from RattleGenerated.Prelude use Ok, ThisTarget
+from RattleGenerated.Prelude use Ok, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use Fold, Partition
-from Rattle.threads_pieces.specs use Paired
+from Rattle.threads.specs use Chunks, Fold, Partition
+from Rattle.threads_pieces.specs use Every, Paired
+from Prim.Native.Nat use ◌+◌
+from native.List use length
 from std.List use map, ◌++◌
+from std.Path use ◌≡◌
 
 -- The unconsumed answers still follow a prefix of successes in input order.
 abbrev pub fallible-try_map : (generics : _) → goal.fallible-try_map-given {0} generics
@@ -32,5 +35,25 @@ fold-combine generics = record {
         now.acc now.partial-iterator result
       → Fold (λ a u b. generics.M-Fn.post now.args.merge.now (a, u) b)
         now.args.initial now.args.partials result;
+  };
+}
+
+abbrev pub chunks_mut-split : (generics : _) → goal.chunks_mut-split-given {0} generics
+chunks_mut-split generics = record {
+  loop-rest = λ now. record {
+    left : now.start + length now.rest.old ≡ length now.args.items.old;
+    done : (tail : _) → Chunks (λ start part slot. slot.0 ≡ Some (start, part))
+        now.width now.start tail now.rest.old now.rest.new
+      → Chunks (λ start part slot. slot.0 ≡ Some (start, part))
+        now.width 0 (now.slots ++ tail) now.args.items.old now.args.items.new;
+  };
+}
+
+abbrev pub chunks_mut-collect : (generics : _) → goal.chunks_mut-collect-given {0} generics
+chunks_mut-collect generics = record {
+  loop-slot = λ now. record {
+    left : Every (λ slot. (answer : _) × (slot.1 ≡ Some answer)) now.slot-iterator;
+    done : (tail : _) → Paired (λ slot answer. slot.1 ≡ Some answer) now.slot-iterator tail
+      → Paired (λ slot answer. slot.1 ≡ Some answer) now.args.slots (now.answers ++ tail);
   };
 }

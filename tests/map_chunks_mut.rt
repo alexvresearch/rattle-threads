@@ -1,0 +1,85 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::{Pool, map_chunks_mut};
+
+fn offsets(threads: usize, width: usize, len: usize) {
+    let mut values = [99usize, 2, 4, 6, 8, 10, 77];
+    let calls = AtomicUsize::new(0);
+    let reports = map_chunks_mut(threads, &mut values[1..1 + len], width, &|start: usize, part: &mut [usize]| {
+        calls.fetch_add(1, Relaxed);
+        let sum = part.iter().sum::<usize>();
+        for value in part {
+            *value += start;
+        }
+        (start, sum)
+    });
+    let mut expected = [99usize, 2, 4, 6, 8, 10, 77];
+    let mut answers = Vec::new();
+    let mut start = 0usize;
+    while start < len {
+        let end = start + (len - start).min(width.max(1));
+        let mut sum = 0usize;
+        for i in start..end {
+            sum += expected[i + 1];
+            expected[i + 1] += start;
+        }
+        answers.push((start, sum));
+        start = end;
+    }
+    assert_eq!(calls.load(Relaxed), answers.len());
+    assert_eq!(reports, answers);
+    assert_eq!(values, expected);
+}
+
+struct Tracked<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn owned(threads: usize) {
+    let drops = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
+    let mut values = [vec![1usize], vec![2], vec![3], vec![4], vec![5]];
+    {
+        let results = map_chunks_mut(threads, &mut values, 2, &|start: usize, part: &mut [Vec<usize>]| {
+            let first = part[0].pop().unwrap();
+            (first, Tracked(&drops[start / 2]))
+        });
+        assert_eq!(results.len(), 3);
+        for i in 0usize..3 {
+            assert_eq!(results[i].0, i * 2 + 1);
+            assert_eq!(drops[i].load(Relaxed), 0);
+        }
+        assert_eq!(values, [vec![], vec![2], vec![], vec![4], vec![]]);
+    }
+    for count in &drops {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+}
+
+fn nested(threads: usize) {
+    let pool = Pool::new(threads);
+    let mut values = [9usize, 9, 9, 9, 9, 9, 9];
+    let groups = map_chunks_mut(threads, &mut values, 3, &|start: usize, group: &mut [usize]| {
+        map_chunks_mut(pool.threads(), group, 1, &|offset: usize, part: &mut [usize]| {
+            part[0] = start + offset;
+            part[0]
+        })
+    });
+    assert_eq!(groups, vec![vec![0, 1, 2], vec![3, 4, 5], vec![6]]);
+    assert_eq!(values, [0, 1, 2, 3, 4, 5, 6]);
+}
+
+fn main() {
+    for threads in [0usize, 1, 2, 4, 8] {
+        for len in 0usize..=5 {
+            for width in [0usize, 1, 2, 3, 5, usize::MAX] {
+                offsets(threads, width, len);
+            }
+        }
+        owned(threads);
+        nested(threads);
+        println!("budget {threads} mutable chunks, ordered answers, drops and nesting ok");
+    }
+}

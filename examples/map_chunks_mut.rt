@@ -1,0 +1,22 @@
+// Limit a scan line to 8-bit brightness and report clipped pixels.
+use threads::map_chunks_mut;
+
+fn limit(start: usize, pixels: &mut [usize]) -> Vec<usize> {
+    let mut clipped = Vec::new();
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        if *pixel > 255 {
+            *pixel = 255;
+            clipped.push(start + i);
+        }
+    }
+    clipped
+}
+
+fn main() {
+    let mut pixels = [50usize, 290, 300, 100, 255, 120, 280];
+    let clipped = map_chunks_mut(4, &mut pixels, 3, &limit);
+    assert_eq!(pixels, [50, 255, 255, 100, 255, 120, 255]);
+    assert_eq!(clipped, vec![vec![1, 2], vec![], vec![6]]);
+    println!("brightness {pixels:?}");
+    println!("clipped positions by chunk {clipped:?}");
+}

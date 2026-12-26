@@ -1,14 +1,17 @@
-from RattleGenerated.Prelude use Ok, Result, ThisTarget
+from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
-from Prim.Native.Nat use ℕ, min, ◌<◌, ◌≤◌
-from Rattle.threads.specs use Fold, Partition
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.threads.specs use Chunks, Fold, Partition
+from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_pieces.specs use Every, Paired, chunk
-from native.List use drop, length, length-take_of_le, take
+from native.List use drop, drop_left, length, length-drop, length-take_of_le, take, take_left
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
+
+pub mod Mutable
 
 pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
 visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
@@ -174,3 +177,109 @@ fold-fold_chunks-returns-clause-ordered g it =
         (λ part value post. post.lower),
       rw same (rw it.max.ensures.value at it.partition-parts.ensures.value),
       it.combine.ensures.value)
+
+-- Advancing by the actual length of the part also handles the final short
+-- range. The split writes the two new slices back in the same order.
+pub chunks_mut-split-loop-rest-preserved : needs.chunks_mut-split-loop-rest-preserved-goal
+chunks_mut-split-loop-rest-preserved g it =
+    let rest = it.loop-rest.rest in
+    let width = it.args.width in
+    let n = min (length rest.old) width in
+    let part = it.split_at_mut-part.result.0 in
+    let back = it.split_at_mut-part.result.1 in
+    let some : 0 < length rest.old = grind default_tactic in
+    let least : it.min-len.result ≡ n = omega only (it.min-len.ensures.value, it.len.ensures.value) in
+    let written = it.end-whole ∙ it.split_at_mut-part.ensures.writes_back in
+    let front = it.split_at_mut-part.ensures.front ∙ ap (λ i. take i rest.old) least in
+    let tail = it.split_at_mut-part.ensures.rest ∙ ap (λ i. drop i rest.old) least in
+    let len = it.split_at_mut-part.range-field-0-last_length ∙ ap length front
+      ∙ length-take_of_le n rest.old omega in
+    let front' = sym (take_left part.new back.new)
+      ∙ ap (λ i. take i (part.new ++ back.new)) len ∙ ap (take n) (sym written) in
+    let tail' = sym it.end-tail ∙ sym (drop_left part.new back.new)
+      ∙ ap (λ i. drop i (part.new ++ back.new)) len ∙ ap (drop n) (sym written) in
+    let same : part ≡ record { old = take n rest.old; new = take n rest.new } =
+      rw (sym front) (rw (sym front') refl) in
+    let start : it.start.result ≡ it.loop-rest.start + n = omega only (it.start.is, least) in
+    record {
+      left = omega only (it.loop-rest.invariant.left, start, ap length tail, length-drop n rest.old);
+      done = λ tail-slots later.
+        subst (λ slots. Chunks (λ at part slot. slot.0 ≡ Some (at, part)) width 0 slots
+          it.args.items.old it.args.items.new)
+          (sym (ap (λ xs. xs ++ tail-slots) it.push.ensures.value
+            ∙ append_assoc it.loop-rest.slots [ (Some (it.loop-rest.start, part), None) ] tail-slots))
+          (it.loop-rest.invariant.done (_ ∷ tail-slots)
+            (some, ap (λ view. Some (it.loop-rest.start, view)) same,
+              rw (sym start) (rw (sym tail) (rw (sym tail') later))));
+    }
+
+pub chunks_mut-split-returns : needs.chunks_mut-split-returns-goal
+chunks_mut-split-returns g it =
+    let none = no-items it.loop-rest.rest.old (grind default_tactic) in
+    subst (λ xs. Chunks (λ at part slot. slot.0 ≡ Some (at, part)) it.args.width 0 xs
+      it.args.items.old it.args.items.new) (append-nil _)
+      (it.loop-rest.invariant.done [] (none, it.end-rest ∙ none))
+
+pub chunks_mut-collect-loop-slot-preserved : needs.chunks_mut-collect-loop-slot-preserved-goal
+chunks_mut-collect-loop-slot-preserved g it =
+    let first : it.loop-slot.slot-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+    let waiting = subst (Every (λ slot. (answer : _) × (slot.1 ≡ Some answer))) first it.loop-slot.invariant.left in
+    record {
+      left = waiting.1;
+      done = λ tail later.
+        subst (Paired (λ slot answer. slot.1 ≡ Some answer) it.args.slots)
+          (sym (ap (λ xs. xs ++ tail) it.push.ensures.value ∙ append_assoc it.loop-slot.answers [ it.unwrap.result ] tail))
+          (it.loop-slot.invariant.done (it.unwrap.result ∷ tail)
+            (subst (λ xs. Paired (λ slot answer. slot.1 ≡ Some answer) xs (it.unwrap.result ∷ tail))
+              (sym first) (it.unwrap.ensures.value, later)));
+    }
+
+pub chunks_mut-collect-returns : needs.chunks_mut-collect-returns-goal
+chunks_mut-collect-returns g it =
+    let none : it.loop-slot.slot-iterator ≡ [] = grind default_tactic in
+    subst (Paired (λ slot answer. slot.1 ≡ Some answer) it.args.slots) (append-nil _)
+      (it.loop-slot.invariant.done [] (rw none tt))
+
+pub chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed : needs.chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed-goal
+chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed g it = λ does. inl (_, _, does)
+
+pub chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready : needs.chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready-goal
+chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready g it = λ place inside new.
+    let slots = it.deref_mut.result.old in
+    let same : slots ≡ it.split-slots.result = grind default_tactic in
+    let ready = pending (g.F-Fn.pre it.args.f.now) it.max.result 0 (length it.args.items.old)
+      slots it.args.items.old it.borrow-split.new (rw same it.split-slots.ensures.value)
+      (omega only it.max.ensures.value) omega
+      (λ start part some short room. it.requires.accepts start part some
+        (omega only (short, it.max.ensures.value)) room) place inside in
+    record { lower = record {
+      one = ap length ready.2;
+      filled = (ready.0, ready.1, ready.2);
+      ready = λ task unused is.
+        let equal : task ≡ ready.0 = cc only (ready.2, is) in
+        rw equal ready.3;
+    }; }
+
+pub chunks_mut-map_chunks_mut-collect-requires-clause-filled : needs.chunks_mut-map_chunks_mut-collect-requires-clause-filled-goal
+chunks_mut-map_chunks_mut-collect-requires-clause-filled g it =
+    let slots = it.deref_mut.result in
+    let before : slots.old ≡ it.split-slots.result = grind default_tactic in
+    let after : it.borrow-deref_mut.new ≡ slots.new = grind default_tactic in
+    let post = g.F-Fn.post it.args.f.now in
+    let done = complete post it.max.result 0 slots.old slots.new it.args.items.old it.borrow-split.new
+      (rw before it.split-slots.ensures.value) it.deref_mut.range-last_length
+      (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
+    rw after (filled post it.max.result 0 slots.new it.args.items.old it.borrow-split.new done)
+
+pub chunks_mut-map_chunks_mut-returns-clause-ordered : needs.chunks_mut-map_chunks_mut-returns-clause-ordered-goal
+chunks_mut-map_chunks_mut-returns-clause-ordered g it =
+    let slots = it.deref_mut.result in
+    let before : slots.old ≡ it.split-slots.result = grind default_tactic in
+    let after : slots.new ≡ it.borrow-deref_mut.new = grind default_tactic in
+    let post = g.F-Fn.post it.args.f.now in
+    let done = complete post it.max.result 0 slots.old slots.new it.args.items.old it.borrow-split.new
+      (rw before it.split-slots.ensures.value) it.deref_mut.range-last_length
+      (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
+    rw it.end-items (rw it.max.ensures.value at
+      (ordered post it.max.result 0 slots.new it.collect.result it.args.items.old it.borrow-split.new
+        done (rw after it.collect.ensures.value)))

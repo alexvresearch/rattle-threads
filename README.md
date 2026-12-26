@@ -10,7 +10,7 @@
   <a href="LICENSE">License</a>
 </p>
 
-Run two independent calculations, transform a slice in order, fold chunk summaries, or update disjoint chunks in place. A caller shares work with reusable helper threads on x86-64 Linux. Each operation waits for its callbacks to finish, so they can borrow local data.
+Run two independent calculations, transform a slice in order, fold chunk summaries, or update disjoint chunks in place and collect an answer from each one. A caller shares work with reusable helper threads on x86-64 Linux. Each operation waits for its callbacks to finish, so they can borrow local data.
 
 ## Quick start
 
@@ -59,7 +59,7 @@ bazel_dep(name = "rattle_threads")
 local_path_override(module_name = "rattle_threads", path = "../rattle-threads")
 ```
 
-Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Pool, each_chunk, fold_chunks, map, together, try_map, try_map_in_place}` as needed. The library depends on Rattle’s standard library and uses the default proof configuration.
+Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Pool, each_chunk, fold_chunks, map, map_chunks_mut, together, try_map, try_map_in_place}` as needed. The library depends on Rattle’s standard library and uses the default proof configuration.
 
 ## Operations
 
@@ -74,6 +74,7 @@ Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Po
 | `try_map_in_place(n, &mut items, &f)` | Replace a `Vec<T>` with the ordered results of `f(&T) -> Result<T, E>` and return `Ok(())` only if every call succeeds. On failure keep the originals and return the lowest failing index and its error. |
 | `fold_chunks(n, &items, width, initial, &summarize, &merge)` | Summarize borrowed chunks in parallel and fold their answers from left to right. Width zero means one. |
 | `each_chunk(n, &mut items, width, &f)` | Call `f(chunk_number, part)` on disjoint, consecutive chunks. Numbers start at zero. The last chunk may be short. The caller must supply a positive width. |
+| `map_chunks_mut(n, &mut items, width, &f)` | Call `f(start, part)` on disjoint mutable chunks. Return one answer per chunk in slice order. Width zero means one. |
 | `together(n, &work)` | Run `work()` a total of `max(n, 1)` times, including once on the caller. The caller takes back unclaimed work before returning. |
 
 ### Find the first rejected item (unreleased)
@@ -125,13 +126,32 @@ The summary type `U` must be `Send`. The accumulator `A` can be a different type
 
 For three summaries `a`, `b` and `c`, the result is `merge(merge(merge(initial, a), b), c)`. This order holds even for non-associative merges. With deterministic callbacks, changing the worker budget leaves the answer unchanged. Changing the width can change the answer.
 
+### Update a scan line and report clipped pixels (unreleased)
+
+The [brightness example](examples/map_chunks_mut.rt) caps each pixel at 255. Each callback records the positions of the pixels it changed. The second chunk returns an empty list because all its pixels are already in range.
+
+```sh
+./run examples/map_chunks_mut.rt
+```
+
+```text
+brightness [50, 255, 255, 100, 255, 120, 255]
+clipped positions by chunk [[1, 2], [], [6]]
+```
+
+For seven pixels and a width of three, `map_chunks_mut` passes starting offsets 0, 3 and 6 with chunk lengths 3, 3 and 1. Offsets start at zero even when you pass a subslice. The callbacks can finish in any order. The returned vector follows increasing offsets. Empty input returns an empty vector without a call.
+
+Use `each_chunk` when you need the chunk number and no answer. Use `map_chunks_mut` when you need the starting offset and an answer from each chunk. It borrows the input in place and stores one job and answer per chunk. Neither the elements nor the answers need to implement `Clone`. Mutations remain visible even if a callback returns an `Err` as its answer.
+
+For a verified call, `f(start, part)` must accept any nonempty chunk of at most `max(width, 1)` elements with `start + part.len() <= items.len()`. The element type must be `Send`, the answer type `Drop + Send` and the shared callback `Sync`.
+
 ### Scheduling and lifetime
 
 Thread budgets of zero and one select serial execution. A serial join runs left then right. At larger budgets, a join exposes exactly two jobs. Their completion order is unspecified. Code inside a callback must be able to finish without waiting for its peer to start.
 
 The budget applies to each call. Calls share a process-wide board of work. Helpers are started on demand and may remain asleep until the program exits. A system refusal to create a thread leaves more work to the caller. `threads()` reports the requested capacity after normalization. It cannot measure actual OS threads. Nested and concurrent calls share helpers and have no isolation or combined thread cap. Choose realistic budgets, especially for `together`, which prepares one work item per extra slot.
 
-Callbacks must not panic. For joins, this applies to dropping either closure, either answer and any error. For `map`, `try_map`, `try_map_in_place` and `fold_chunks`, dropping an output, error or summary must also be non-panicking. This includes dropping the originals when `try_map_in_place` succeeds. Use `Result` to report expected failures. A returned error does not cancel its peer. The library offers no panic recovery or isolation for a panicking task.
+Callbacks must not panic. For joins, this applies to dropping either closure, either answer and any error. For `map`, `try_map`, `try_map_in_place`, `fold_chunks` and `map_chunks_mut`, dropping an output, error or summary must also be non-panicking. This includes dropping the originals when `try_map_in_place` succeeds. Use `Result` to report expected failures. A returned error does not cancel its peer. The library offers no panic recovery or isolation for a panicking task.
 
 ## Compare two transformations
 
@@ -154,14 +174,14 @@ scheduling for operations that use workers.
 | Command | Scope |
 | --- | --- |
 | `./run prove` | Check the three Bazel library targets with AnTT. |
-| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt) and [chunk fold](tests/fold_chunks.rt) tests. |
+| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt), [chunk fold](tests/fold_chunks.rt) and [mutable chunk](tests/map_chunks_mut.rt) tests. |
 | `./run check` | Run the tests, top-level examples and proofs. |
 
-The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All four `Pool` methods, `try_map`, `try_map_in_place` and `fold_chunks` rule out panics under their stated preconditions.
+The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All four `Pool` methods, `try_map`, `try_map_in_place`, `fold_chunks` and `map_chunks_mut` rule out panics under their stated preconditions.
 
 The fallible join requires the left callback to have succeeded whenever the right error is selected. For a `try_map` or `try_map_in_place` error at index `i`, the proof accounts for every callback result, with exactly `i` successes before the selected error. For `try_map_in_place`, the proof also shows that a returned error preserves the original sequence and that success pairs each original with its replacement in order.
 
-For `fold_chunks`, the proof connects the full partition of the input to one summary per chunk and a left fold of those summaries using both callback contracts. No proof of scheduling fairness, progress or thread creation follows from these postconditions.
+For `fold_chunks`, the proof connects the full partition of the input to one summary per chunk and a left fold of those summaries using both callback contracts. For `map_chunks_mut`, the [chunk contract](specs/Lib.antt) links every answer to the callback on its starting offset and the corresponding slice before and after mutation. The chunks cover the full input in order. No proof of scheduling fairness, progress or thread creation follows from these postconditions.
 
 The runtime programs are built separately with `--unproved -O3`. Tests count callback invocations and drops, check nested and concurrent calls, and keep owned answers across repeated joins. These are runtime observations.
 

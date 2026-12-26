@@ -1,0 +1,96 @@
+mod Mutable where
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.threads.specs use Chunks
+from Rattle.threads_pieces.specs use Every, Paired, chunk
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use MutValue
+from native.List use drop, length, length-drop, length-take_of_le, take
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev Task : Type 0 → Type 0
+Task T = ℕ × MutValue (List T)
+
+abbrev Slot : Type 0 → Type 0 → Type 0
+Slot T U = Option (Task T) × Option U
+
+-- Each singleton passed to the scheduler is a slot, regardless of the
+-- requested chunk width. Advancing by one slot visits the next chunk.
+next : {A : Type 0} (x : A) (xs : List A) (i : ℕ)
+    → chunk 1 (suc i) (x ∷ xs) ≡ chunk 1 i xs
+next x xs i =
+    let index : suc i * 1 ≡ suc (i * 1) = omega in
+    ap (λ n. take 1 (drop n (x ∷ xs))) index
+
+-- A pending job has a nonempty range wholly inside the original slice.
+pub pending : {T U : Type 0} (P : Task T → Type 0) (width start size : ℕ)
+    (slots : List (Slot T U)) (before after : List T)
+    → Chunks (λ at part slot. slot.0 ≡ Some (at, part)) width start slots before after
+    → 0 < width → start + length before ≤ size
+    → ((at : ℕ) (part : MutValue (List T)) → 0 < length part.old → length part.old ≤ width
+      → at + length part.old ≤ size → P (at, part))
+    → (i : ℕ) → i * 1 < length slots
+    → (task : Task T) × (unused : Option U) × (chunk 1 i slots ≡ (Some task, unused) ∷ [])
+      × ((new : List T) → P (task.0, record { old = task.1.old; new = new }))
+pending P width start size [] before after _ _ _ _ i inside = absurd (omega only inside)
+pending P width start size ((input, output) ∷ slots) before after (some, is, _) positive room accepts zero _ =
+    let n = min (length before) width in
+    let len = length-take_of_le n before (omega) in
+    ((start, record { old = take n before; new = take n after }), output,
+      ap (λ task. (task, output) ∷ []) is,
+      λ new. accepts start (record { old = take n before; new = new })
+        (omega only (len, some, positive)) (omega only len) (omega only (len, room)))
+pending P width start size (slot ∷ slots) before after (_, _, more) positive room accepts (suc i) inside =
+    let n = min (length before) width in
+    let tail = pending P width (start + n) size slots (drop n before) (drop n after)
+      more positive (omega only (room, length-drop n before)) accepts i (omega only inside) in
+    (tail.0, tail.1, next slot slots i ∙ tail.2, tail.3)
+
+-- The call in each slot returned exactly the answer left in that slot.
+abbrev Finished : {T U : Type 0} → (Task T → U → Type 0) → ℕ → MutValue (List T) → Slot T U → Type 0
+Finished {U = U} post start part slot = (answer : U) × (slot.1 ≡ Some answer) × post (start, part) answer
+
+pub complete : {T U : Type 0} (P : Task T → U → Type 0) (width start : ℕ)
+    (old new : List (Slot T U)) (before after : List T)
+    → Chunks (λ at part slot. slot.0 ≡ Some (at, part)) width start old before after
+    → length new ≡ length old
+    → ((i : ℕ) → i * 1 < length old → (task : Task T) (unused : Option U)
+      → chunk 1 i old ≡ (Some task, unused) ∷ []
+      → (answer : U) × (chunk 1 i new ≡ (None, Some answer) ∷ []) × P task answer)
+    → Chunks (Finished P) width start new before after
+complete P width start [] [] before after empty _ _ = empty
+complete P width start [] (_ ∷ _) before after _ count _ = absurd (omega only count)
+complete P width start (_ ∷ _) [] before after _ count _ = absurd (omega only count)
+complete P width start ((input, output) ∷ slots) (done ∷ rest) before after (some, is, more) count each =
+    let n = min (length before) width in
+    let here = each 0 omega (start, record { old = take n before; new = take n after }) output
+      (ap (λ task. (task, output) ∷ []) is) in
+    let same : done ∷ [] ≡ (None, Some here.0) ∷ [] = here.1 in
+    let tail = complete P width (start + n) slots rest (drop n before) (drop n after) more
+      (omega only count) λ i inside task unused at.
+        let later = each (suc i) (omega only inside) task unused (next (input, output) slots i ∙ at) in
+        (later.0, sym (next done rest i) ∙ later.1, later.2) in
+    (some, (here.0, cc only same, here.2), tail)
+
+pub filled : {T U : Type 0} (P : Task T → U → Type 0) (width start : ℕ)
+    (slots : List (Slot T U)) (before after : List T)
+    → Chunks (Finished P) width start slots before after
+    → Every (λ slot. (answer : U) × (slot.1 ≡ Some answer)) slots
+filled P width start [] before after _ = tt
+filled P width start (slot ∷ slots) before after (_, (value, is, _), more) =
+    let n = min (length before) width in
+    ((value, is), filled P width (start + n) slots (drop n before) (drop n after) more)
+
+pub ordered : {T U : Type 0} (P : Task T → U → Type 0) (width start : ℕ)
+    (slots : List (Slot T U)) (answers : List U) (before after : List T)
+    → Chunks (Finished P) width start slots before after
+    → Paired (λ slot answer. slot.1 ≡ Some answer) slots answers
+    → Chunks (λ at part answer. P (at, part) answer) width start answers before after
+ordered P width start [] [] before after empty _ = empty
+ordered P width start [] (_ ∷ _) before after _ impossible = absurd impossible.lower
+ordered P width start (_ ∷ _) [] before after _ impossible = absurd impossible.lower
+ordered P width start (slot ∷ slots) (answer ∷ answers) before after (some, (value, is, post), more) (same, rest) =
+    let n = min (length before) width in
+    let equal : value ≡ answer = cc only (is, same) in
+    (some, subst (P (start, record { old = take n before; new = take n after })) equal post,
+      ordered P width (start + n) slots answers (drop n before) (drop n after) more rest)
