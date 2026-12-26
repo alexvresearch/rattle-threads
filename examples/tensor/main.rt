@@ -1,0 +1,18 @@
+//! Compare the orientation of two independent linear transformations.
+use tensor::{slogdet, Tensor};
+use threads::Pool;
+
+fn main() {
+    let stretch = Tensor::new(vec![2, 2], vec![2., 0., 0., 3.]).unwrap();
+    let reflect = Tensor::new(vec![2, 2], vec![0., 3., 2., 0.]).unwrap();
+    for budget in [1usize, 2, 4] {
+        let pool = Pool::new(budget);
+        let ((first, a), (second, b)) = pool.try_join(
+            || slogdet(&stretch), || slogdet(&reflect)
+        ).unwrap();
+        assert_eq!((first, second), (1., -1.));
+        assert!((a - 6.0f64.ln()).abs() < 1e-12);
+        assert!((a - b).abs() < 1e-12);
+        println!("budget {}  signs {:.0} {:.0}  log magnitude {:.6}", budget, first, second, a);
+    }
+}

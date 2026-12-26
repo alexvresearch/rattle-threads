@@ -1,0 +1,33 @@
+use threads::{each_chunk, map};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for count in [0usize, 1, 2, 3, 7, 8, 9, 100, 1001] {
+        let input: Vec<usize> = (0..count).map(|i| i * 7919 % 1009).collect();
+        for width in [1usize, 2, 3, 8, 100, 5000] {
+            if count / width > 100 { continue; }
+            // Each part gets its own number, one call, and the last one may be short.
+            let calls = AtomicUsize::new(0);
+            let mut cells = input.clone();
+            each_chunk(1 + count % 9, &mut cells, width, &|index: usize, part: &mut [usize]| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                assert!(part.len() == width || index == count / width);
+                for cell in part { *cell = *cell * 10 + index; }
+            });
+            let right: Vec<usize> = input.iter().enumerate().map(|(i, x)| x * 10 + i / width).collect();
+            assert_eq!(cells, right);
+            assert_eq!(calls.load(Ordering::Relaxed), count.div_ceil(width));
+        }
+        let right: Vec<String> = input.iter().map(|x| format!("{x}")).collect();
+        for threads in [0usize, 1, 2, 3, 5, 8, 64] {
+            let calls = AtomicUsize::new(0);
+            let found = map(threads, &input, &|x: &usize| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                format!("{x}")
+            });
+            assert_eq!(found, right);
+            assert_eq!(calls.load(Ordering::Relaxed), count);
+        }
+    }
+    println!("pieces ok");
+}

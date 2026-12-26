@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.threads.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+from Rattle.threads_pieces.specs use Paired, chunk
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ◌≡◌, ◌∙◌, subst, sym
+
+pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
+visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+-- The two singleton chunks preserve the original left and right positions.
+pair : {T : Type 0} (P : T → T → Type 0) (xs ys : List T)
+    → length xs ≡ 2 → length ys ≡ 2
+    → Paired P (chunk 1 0 xs) (chunk 1 0 ys)
+    → Paired P (chunk 1 1 xs) (chunk 1 1 ys)
+    → Paired P xs ys
+pair P [] ys n _ _ _ = absurd (omega only n)
+pair P (_ ∷ []) ys n _ _ _ = absurd (omega only n)
+pair P (_ ∷ _ ∷ _ ∷ _) ys n _ _ _ = absurd (omega only n)
+pair P (_ ∷ _ ∷ []) [] _ n _ _ = absurd (omega only n)
+pair P (_ ∷ _ ∷ []) (_ ∷ []) _ n _ _ = absurd (omega only n)
+pair P (_ ∷ _ ∷ []) (_ ∷ _ ∷ _ ∷ _) _ n _ _ = absurd (omega only n)
+pair P (x ∷ y ∷ []) (a ∷ b ∷ []) _ _ first second = (first.0, second)
+
+pub visit-returns : needs.visit-returns-goal
+visit-returns g it =
+    let P : g.T.Value → g.T.Value → Type 0 = λ x y. g.F-Fn.post it.args.f (record { old = x; new = y }) tt in
+    let count = it.requires.count in
+    let each = it.each_chunk.ensures.value in
+    subst (Paired P it.args.slots.old) (sym it.end-slots)
+      (pair P it.args.slots.old it.borrow-each_chunk.new count (it.borrow-each_chunk.length ∙ count)
+        (each 0 (omega only count)).lower (each 1 (omega only count)).lower)
+
+-- If the left branch fails, its peer may have returned either answer.
+-- Selecting the right error requires a witness for the left success.
+pub fallible-impl-Pool-try_join-returns-clause-failure : needs.fallible-impl-Pool-try_join-returns-clause-failure-goal
+fallible-impl-Pool-try_join-returns-clause-failure g it = λ error failed.
+    elim it.match-join.branch [
+      | inl left ↦ inl (grind default_tactic, (it.join.result.1, it.join.ensures.second))
+      | inr right ↦ inr ((right.in-Ok.field-0, rw right.in-Ok.is at it.join.ensures.first), grind default_tactic)
+    ]

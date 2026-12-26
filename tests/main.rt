@@ -1,0 +1,55 @@
+use threads::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn tree(pool: &Pool, items: &[u64]) -> u64 {
+    if items.len() <= 8 {
+        return items.iter().sum();
+    }
+    let (left, right) = items.split_at(items.len() / 2);
+    let (a, b) = pool.join(|| tree(pool, left), || tree(pool, right));
+    a + b
+}
+
+fn main() {
+    for threads in [0usize, 1, 2, 4] {
+        let pool = Pool::new(threads);
+        let xs: Vec<u64> = (0..271).collect();
+        let (mut left, mut right) = (1, 0);
+        let pair = pool.join(|| { left += 1; "ok" }, || { right += 2; true });
+        assert_eq!(pair, ("ok", true));
+        assert_eq!((left, right), (2, 2));
+        let hits = AtomicUsize::new(0);
+        let results = threads::map(pool.threads(), &[0usize, 4, 33, 128, 271], &|n: &usize| {
+            hits.fetch_add(1, Ordering::Relaxed);
+            tree(&pool, &xs[..*n])
+        });
+        assert_eq!(hits.load(Ordering::Relaxed), 5);
+        assert_eq!(results, vec![0, 6, 528, 8128, 36585]);
+        if threads <= 1 {
+            let order = AtomicUsize::new(0);
+            let pair = pool.join(
+                || order.fetch_add(1, Ordering::Relaxed),
+                || order.fetch_add(1, Ordering::Relaxed),
+            );
+            assert_eq!(pair, (0, 1));
+        }
+        let mut retained = Vec::new();
+        let calls = AtomicUsize::new(0);
+        for i in 0usize..32 {
+            let a = vec![i, i + 1];
+            let b = format!("item {i}");
+            let count = &calls;
+            let pair = pool.join(
+                move || { count.fetch_add(1, Ordering::Relaxed); a },
+                move || { count.fetch_add(1, Ordering::Relaxed); b },
+            );
+            retained.push(pair);
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 64);
+        for (i, pair) in retained.into_iter().enumerate() {
+            assert_eq!(pair.0, vec![i, i + 1]);
+            assert_eq!(pair.1, format!("item {i}"));
+        }
+        println!("budget {threads} nested joins, moved values and retained answers ok");
+    }
+}

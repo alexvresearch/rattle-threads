@@ -1,0 +1,20 @@
+use threads::Pool;
+
+fn total(values: &[usize]) -> Result<usize, &'static str> {
+    let mut sum = 0usize;
+    for value in values {
+        let Some(next) = sum.checked_add(*value) else { return Err("overflow"); };
+        sum = next;
+    }
+    Ok(sum)
+}
+
+fn main() {
+    let pool = Pool::new(2);
+    let sales = [12usize, 18, 30];
+    let refunds = [4usize, 5];
+    match pool.try_join(|| total(&sales), || total(&refunds)) {
+        Ok((sold, returned)) => println!("sales {sold}, refunds {returned}"),
+        Err(error) => println!("{error}"),
+    }
+}

@@ -1,0 +1,44 @@
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+impl Pool {
+    /// Run both callbacks to completion. If both fail, return the error from the left.
+    /// Use `join` directly to keep both errors.
+    #[partial]
+    #[never_panics]
+    pub fn try_join<A, B, E, Left, Right>(
+        &self, left: Left, right: Right,
+    ) -> Result<(A, B), E>
+    where
+        A: Drop + Send,
+        B: Drop + Send,
+        E: Drop + Send,
+        Left: Drop + FnOnce<0>() -> Result<A, E> + Send,
+        Right: Drop + FnOnce<0>() -> Result<B, E> + Send,
+        requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+        requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+        requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+        ensures success {
+            (pair : _) → result ≡ Ok pair →
+              Left-FnOnce.post left tt (Ok pair.0) × Right-FnOnce.post right tt (Ok pair.1)
+        }
+        ensures failure {
+            (error : _) → result ≡ Err error →
+              (Left-FnOnce.post left tt (Err error) × ((answer : _) × Right-FnOnce.post right tt answer))
+              ⊎ (((value : _) × Left-FnOnce.post left tt (Ok value)) × Right-FnOnce.post right tt (Err error))
+        }
+    {
+        match self.join(left, right) {
+            (Err(error), _) => Err(error),
+            (Ok(_), Err(error)) => Err(error),
+            (Ok(a), Ok(b)) => Ok((a, b)),
+        }
+    }
+}

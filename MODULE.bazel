@@ -1,0 +1,3 @@
+module(name = "rattle_threads")
+
+bazel_dep(name = "rattle")

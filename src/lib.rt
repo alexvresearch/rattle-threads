@@ -1,0 +1,149 @@
+#![targets("x86_64-linux")]
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from native.List use length, get_elem? };
+ghost { from std.List use [], ◌∷◌ };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Rattle.threads_pieces.specs use Paired };
+
+mod fallible;
+
+pub use threads_crew::together;
+pub use threads_pieces::{each_chunk, map};
+
+/// A caller-inclusive budget for a group of operations on shared workers.
+#[derive(Drop)]
+pub struct Pool {
+    threads: usize,
+    ghost working: { 0 < threads },
+}
+
+impl Pool {
+    /// Store the budget. Zero means one and construction starts no threads.
+    #[never_panics]
+    pub fn new(threads: usize) -> Self
+        ensures budget { result.threads ≡ max threads 1 }
+    {
+        Self { threads: threads.max(1) }
+    }
+
+    /// The requested budget after normalization. Worker creation can fall short.
+    #[never_panics]
+    pub fn threads(&self) -> usize
+        ensures same { result ≡ self.now.threads }
+        ensures some { 0 < result }
+    {
+        self.threads
+    }
+
+    /// Run two independent closures on this pool and return both results.
+    /// Neither closure may wait for the other to start.
+    #[partial]
+    #[never_panics]
+    pub fn join<A, B, Left, Right>(&self, left: Left, right: Right) -> (A, B)
+    where
+        A: Drop + Send,
+        B: Drop + Send,
+        Left: Drop + FnOnce<0>() -> A + Send,
+        Right: Drop + FnOnce<0>() -> B + Send,
+        requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+        requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+        requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+        requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+        ensures first { Left-FnOnce.post left tt result.0 }
+        ensures second { Right-FnOnce.post right tt result.1 }
+    {
+        if self.threads() == 1 {
+            return (left(), right());
+        }
+        both(self.threads(), left, right)
+    }
+}
+
+/// Run whichever closure the slot holds and keep its answer beside it.
+#[partial]
+fn run_side<A: Drop, B: Drop, Left: FnOnce<0>() -> A + Drop, Right: FnOnce<0>() -> B + Drop>(
+    slot: &mut (Option<Left>, Option<A>, Option<Right>, Option<B>),
+)
+    requires first_accepts { (work : _) → Left-FnOnce.pre work tt }
+    requires second_accepts { (work : _) → Right-FnOnce.pre work tt }
+    ensures first { (work : _) → slot.old.0 ≡ Some work → (answer : _) × (slot.new.1 ≡ Some answer) × Left-FnOnce.post work tt answer }
+    ensures second { (work : _) → slot.old.2 ≡ Some work → (answer : _) × (slot.new.3 ≡ Some answer) × Right-FnOnce.post work tt answer }
+    panics_only_if {
+        ((it : _) × Left-FnOnce.call_once-allows this-call it tt panic)
+          ⊎ ((it : _) × Right-FnOnce.call_once-allows this-call it tt panic)
+          ⊎ ((it : _) × A-Drop.drop-allows this-call it panic)
+          ⊎ ((it : _) × B-Drop.drop-allows this-call it panic)
+          ⊎ ((it : _) × Left-Drop.drop-allows this-call it panic)
+          ⊎ ((it : _) × Right-Drop.drop-allows this-call it panic)
+    }
+{
+    if let Some(work) = slot.0.take() {
+        slot.1 = Some(work());
+    }
+    if let Some(work) = slot.2.take() {
+        slot.3 = Some(work());
+    }
+}
+
+/// Run two closures, on any threads, and return both answers.
+#[partial]
+#[never_panics]
+fn both<A: Send + Drop, B: Send + Drop, Left: FnOnce<0>() -> A + Send + Drop, Right: FnOnce<0>() -> B + Send + Drop>(
+    workers: usize,
+    left: Left,
+    right: Right,
+) -> (A, B)
+    requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+    requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+    requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+    requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+    ensures first { Left-FnOnce.post left tt result.0 }
+    ensures second { Right-FnOnce.post right tt result.1 }
+{
+    let mut slots = [(Some(left), None, None, None), (None, None, Some(right), None)];
+    visit(
+        workers,
+        &mut slots,
+        |slot|
+            requires first_accepts { (work : _) → Left-FnOnce.pre work tt }
+            requires second_accepts { (work : _) → Right-FnOnce.pre work tt }
+            ensures first { (work : _) → slot.old.0 ≡ Some work → (answer : _) × (slot.new.1 ≡ Some answer) × Left-FnOnce.post work tt answer }
+            ensures second { (work : _) → slot.old.2 ≡ Some work → (answer : _) × (slot.new.3 ≡ Some answer) × Right-FnOnce.post work tt answer }
+            panics_only_if {
+                ((it : _) × Left-FnOnce.call_once-allows this-call it tt panic)
+                  ⊎ ((it : _) × Right-FnOnce.call_once-allows this-call it tt panic)
+                  ⊎ ((it : _) × A-Drop.drop-allows this-call it panic)
+                  ⊎ ((it : _) × B-Drop.drop-allows this-call it panic)
+                  ⊎ ((it : _) × Left-Drop.drop-allows this-call it panic)
+                  ⊎ ((it : _) × Right-Drop.drop-allows this-call it panic)
+            }
+        { run_side(slot) },
+    );
+    let [(_, first, _, _), (_, _, _, second)] = slots;
+    match (first, second) {
+        (Some(first), Some(second)) => (first, second),
+        _ => unreachable!(),
+    }
+}
+
+#[partial]
+#[never_panics]
+fn visit<T: Send, F: Drop + Fn<0>(&mut T) + Sync>(threads: usize, slots: &mut [T], f: F)
+    requires count { length slots.old ≡ 2 }
+    requires accepts { (item : _) → F-Fn.pre f item }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { Paired (λ before after. F-Fn.post f (record { old = before; new = after }) tt) slots.old slots.new }
+{
+    threads_pieces::each_chunk(threads, slots, 1, &|index: usize, part: &mut [T]|
+        requires one { length part.old ≡ 1 }
+        requires accepts { (item : _) → F-Fn.pre f.now item }
+        ensures { Paired (λ before after. F-Fn.post f.now (record { old = before; new = after }) tt) part.old part.new }
+        panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    { f(&mut part[0]) });
+}

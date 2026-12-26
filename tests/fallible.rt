@@ -1,0 +1,77 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+// Deliberately non-Clone. Keep the two counters separate to identify the surviving side.
+struct Tracked<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn cleanup(pool: &Pool, fail_left: bool, fail_right: bool) {
+    let left_drops = AtomicUsize::new(0);
+    let right_drops = AtomicUsize::new(0);
+    let calls = AtomicUsize::new(0);
+    let left = Tracked(&left_drops);
+    let right = Tracked(&right_drops);
+    let count = &calls;
+    {
+        let result = pool.try_join(
+            move || {
+                count.fetch_add(1, Relaxed);
+                if fail_left { Err(left) } else { Ok(left) }
+            },
+            move || {
+                count.fetch_add(1, Relaxed);
+                if fail_right { Err(right) } else { Ok(right) }
+            },
+        );
+        assert_eq!(calls.load(Relaxed), 2);
+        assert_eq!(result.is_err(), fail_left || fail_right);
+        // The caller still owns the pair, or the first error. Its peer has been dropped.
+        assert_eq!(left_drops.load(Relaxed), if !fail_left && fail_right { 1 } else { 0 });
+        assert_eq!(right_drops.load(Relaxed), if fail_left { 1 } else { 0 });
+    }
+    assert_eq!(left_drops.load(Relaxed), 1);
+    assert_eq!(right_drops.load(Relaxed), 1);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4] {
+        let pool = Pool::new(budget);
+        assert_eq!(pool.threads(), budget.max(1));
+        let result: Result<(usize, bool), usize> = pool.try_join(|| Err(1), || Err(2));
+        assert_eq!(result, Err(1));
+        for left in [false, true] {
+            for right in [false, true] {
+                cleanup(&pool, left, right);
+            }
+        }
+        let hits = AtomicUsize::new(0);
+        let items: Vec<usize> = (0..100).collect();
+        let actual = threads::map(pool.threads(), &items, &|n: &usize| {
+            pool.try_join(
+                || {
+                    hits.fetch_add(1, Relaxed);
+                    if *n % 2 == 0 { Err("left") } else { Ok(*n) }
+                },
+                || {
+                    hits.fetch_add(1, Relaxed);
+                    if *n % 3 == 0 { Err("right") } else { Ok(*n + 1) }
+                },
+            )
+        });
+        assert_eq!(hits.load(Relaxed), 2 * items.len());
+        for (n, answer) in actual.into_iter().enumerate() {
+            let expected = if n % 2 == 0 { Err("left") }
+                else if n % 3 == 0 { Err("right") }
+                else { Ok((n, n + 1)) };
+            assert_eq!(answer, expected);
+        }
+        let again: Result<_, usize> = pool.try_join(|| Ok(42usize), || Ok(true));
+        assert_eq!(again, Ok((42, true)));
+        println!("budget {budget} cleanup, nested errors and reuse ok");
+    }
+}
