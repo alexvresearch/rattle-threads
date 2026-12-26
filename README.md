@@ -39,7 +39,7 @@ fn main() {
 }
 ```
 
-From the library checkout, run [this example](examples/quickstart.rt) with Docker and the pinned Rattle image. The runner uses the local image offline.
+From the library checkout, run [this example](examples/quickstart.rt) with Docker and the pinned Rattle image. The first run downloads the image. The program itself runs without network access.
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8

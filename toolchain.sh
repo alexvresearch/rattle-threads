@@ -20,7 +20,7 @@ fi
 # Runs a command in an empty folder that has the compiler and the standard library.
 with_rattle() {
     if [ -z "${RATTLE_SOURCE-}" ]; then
-        docker run --rm --pull=never -i --network none --cap-drop ALL --platform linux/amd64 "$image" "$@"
+        docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" "$@"
         return
     fi
     library=$(library_from_source) || return
