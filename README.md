@@ -67,6 +67,7 @@ Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Po
 | --- | --- |
 | `Pool::new(n)` | Store a caller-inclusive budget. Construction starts no threads. |
 | `pool.threads()` | Return the normalized budget, `max(n, 1)`. |
+| `pool.weighted_chunks(&costs)` | Plan consecutive half-open index ranges for a batch of jobs. Return `None` if the costs sum to more than `usize::MAX`. |
 | `pool.join(left, right)` | Consume two independent closures and return their answers in argument order. The answer types may differ. |
 | `pool.try_join(left, right)` | Consume two callbacks returning `Result` with the same error type. Both run. Return `Ok((a, b))` when both succeed, otherwise the leftmost error. Use `join` to retain both errors. |
 | `pool.try_join_all(jobs)` | Consume a vector of one-shot jobs. Return `Ok(Vec<U>)` in job order or `Err((index, error))` for the lowest failing index after every job finishes. |
@@ -77,6 +78,24 @@ Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Po
 | `each_chunk(n, &mut items, width, &f)` | Call `f(chunk_number, part)` on disjoint, consecutive chunks. Numbers start at zero. The last chunk may be short. The caller must supply a positive width. |
 | `map_chunks_mut(n, &mut items, width, &f)` | Call `f(start, part)` on disjoint mutable chunks. Return one answer per chunk in slice order. Width zero means one. |
 | `together(n, &work)` | Run `work()` a total of `max(n, 1)` times, including once on the caller. The caller takes back unclaimed work before returning. |
+
+### Balance jobs with uneven costs (unreleased)
+
+The [graph example](examples/weighted_chunks.rt) sums the scores of each node’s neighbors. One edge costs one addition. With three jobs, the first three nodes account for 16 of the 24 additions. Planning by edge count puts eight additions in each job. Both runs use `try_join_all` and produce the same answers in node order.
+
+```sh
+./run examples/weighted_chunks.rt
+```
+
+```text
+neighbor sums [36, 18, 18, 4, 3, 10, 1, 2]
+additions by row count [16, 6, 2]
+additions by edge count [8, 8, 8]
+```
+
+Pass one `usize` cost per row. The result is `Some(Vec<(usize, usize)>)` with each pair giving `start..end`. These ranges cover every row once, in order. There are exactly `min(pool.threads(), costs.len())` nonempty ranges. An empty input gives an empty vector. A budget of zero normalizes to one. The method plans on the caller without starting workers. It checks the entire cost sum for overflow even with one slot.
+
+For each range, divide the remaining cost by the remaining slots and round up. Take rows through the first one reaching that share, always leaving one row per later slot. The final range takes everything left. If the remaining costs are all zero, use the remaining row count to set the share and count each row as one. An expensive row stays whole and may take a range above the target. This greedy plan takes linear time and stores only the ranges. It gives no guarantee of an optimal split or faster execution.
 
 ### Give each job its own data (unreleased)
 
@@ -192,12 +211,14 @@ scheduling for operations that use workers.
 | Command | Scope |
 | --- | --- |
 | `./run prove` | Check the three Bazel library targets with AnTT. |
-| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [batch join](tests/try_join_all.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt), [chunk fold](tests/fold_chunks.rt) and [mutable chunk](tests/map_chunks_mut.rt) tests. |
+| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [batch join](tests/try_join_all.rt), [weighted ranges](tests/weighted_chunks.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt), [chunk fold](tests/fold_chunks.rt) and [mutable chunk](tests/map_chunks_mut.rt) tests. |
 | `./run check` | Run the tests, top-level examples and proofs. |
 
-The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All five `Pool` methods, `try_map`, `try_map_in_place`, `fold_chunks` and `map_chunks_mut` rule out panics under their stated preconditions.
+The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All six `Pool` methods, `try_map`, `try_map_in_place`, `fold_chunks` and `map_chunks_mut` rule out panics under their stated preconditions.
 
 For `try_join`, the left callback must have succeeded whenever the right error is selected. For a `try_join_all`, `try_map` or `try_map_in_place` error at index `i`, the proof accounts for every callback result, with exactly `i` successes before the selected error. For `try_map_in_place`, the proof also shows that a returned error preserves the original sequence and that success pairs each original with its replacement in order.
+
+For `weighted_chunks`, the [contract](specs/Lib.antt) checks the sum against the machine limit, the range count, exact coverage and the stopping rule for every cut.
 
 For `fold_chunks`, the proof connects the full partition of the input to one summary per chunk and a left fold of those summaries using both callback contracts. For `map_chunks_mut`, the [chunk contract](specs/Lib.antt) links every answer to the callback on its starting offset and the corresponding slice before and after mutation. The chunks cover the full input in order. No proof of scheduling fairness, progress or thread creation follows from these postconditions.
 

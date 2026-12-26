@@ -1,4 +1,6 @@
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, ◌&&◌, ◌||◌
 from RattleOwnership.References use MutValue
 from native.List use length, take, drop
 from std.List use List, [], ◌∷◌
@@ -27,3 +29,38 @@ Chunks post width start (answer ∷ rest) before after =
     (0 < length before)
     × post start (record { old = take count before; new = take count after }) answer
     × Chunks post width (start + count) rest (drop count before) (drop count after)
+
+-- A mathematical sum, including sums too large for usize.
+abbrev pub cost : List ℕ → ℕ
+cost [] = 0
+cost (x ∷ xs) = x + cost xs
+
+-- With no remaining work, balance by row count. For positive units,
+-- exceeding this threshold means reaching the rounded-up share.
+abbrev pub threshold : (rows total slots : ℕ) → ℕ
+threshold rows total slots = (cond (eqb total 0) rows total - 1) / slots
+
+abbrev pub progress : (rows total count left : ℕ) → ℕ
+progress rows total count left = cond (eqb total 0) (rows - count) (total - left)
+
+-- Always leave a row per later slot. Fill the last slot to the end.
+abbrev pub more : (rows total slots : ℕ) → List ℕ → Bool
+more rows total slots rest =
+    leb slots (length rest) && (eqb slots 1 ||
+      leb (progress rows total (length rest) (cost rest)) (threshold rows total slots))
+
+-- Remove one row at a time while the current chunk still needs work.
+abbrev pub suffix : (rows total slots : ℕ) → List ℕ → List ℕ
+suffix rows total slots [] = []
+suffix rows total slots (x ∷ xs) =
+    cond (more rows total slots (x ∷ xs)) (suffix rows total slots xs) (x ∷ xs)
+
+-- The half-open ranges meet exactly, consume the specified suffix at each
+-- step and exhaust both the budget and the input.
+abbrev pub Weighted : (slots start : ℕ) → List (ℕ × ℕ) → List ℕ → Type 0
+Weighted slots start [] items = (slots ≡ 0) × (items ≡ [])
+Weighted slots start (part ∷ parts) items =
+    let tail = suffix (length items) (cost items) slots items in
+    (0 < slots) × (part.0 ≡ start) × (part.0 < part.1)
+    × (part.1 + length tail ≡ start + length items)
+    × Weighted (slots - 1) part.1 parts tail

@@ -11,6 +11,7 @@ mod fallible;
 mod batch;
 mod fold;
 mod chunks_mut;
+mod weighted;
 
 pub use fallible::{try_map, try_map_in_place};
 pub use fold::fold_chunks;

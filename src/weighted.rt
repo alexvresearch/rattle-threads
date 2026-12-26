@@ -1,0 +1,80 @@
+ghost { from Prim.Native.Nat use min, ◌<◌, ◌≤◌, ◌+◌, ◌^◌ };
+ghost { from RattleGenerated.Prelude use None, Some, usize_bits };
+ghost { from Rattle.threads.specs use Weighted, cost, suffix };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+impl Pool {
+    /// Plan nonempty half-open ranges in input order, one per budget slot
+    /// up to the row count. Return None if the costs overflow usize.
+    #[never_panics]
+    pub fn weighted_chunks(&self, costs: &[usize]) -> Option<Vec<(usize, usize)>>
+        ensures overflow { result ≡ None → 2 ^ usize_bits ≤ cost costs.now }
+        ensures plan {
+            (parts : _) → result ≡ Some parts →
+            (cost costs.now < 2 ^ usize_bits)
+            × (length parts ≡ min self.now.threads (length costs.now))
+            × Weighted (length parts) 0 parts costs.now
+        }
+    {
+        let Some(mut total) = checked_total(costs) else { return None; };
+        let mut slots = self.threads().min(costs.len());
+        let mut chunks = Vec::with_capacity(slots);
+        let mut rest = costs;
+        let mut start = 0usize;
+        while slots > 0 {
+            let (tail, remaining) = cut(rest, total, slots);
+            let end = costs.len() - tail.len();
+            chunks.push((start, end));
+            start = end;
+            rest = tail;
+            total = remaining;
+            slots -= 1;
+        }
+        Some(chunks)
+    }
+}
+
+#[never_panics]
+fn checked_total(costs: &[usize]) -> Option<usize>
+    ensures overflow { result ≡ None → 2 ^ usize_bits ≤ cost costs.now }
+    ensures exact { (sum : _) → result ≡ Some sum → sum ≡ cost costs.now }
+{
+    let mut sum = 0usize;
+    let mut rest = costs;
+    while !rest.is_empty() {
+        let (head, tail) = rest.split_first().unwrap();
+        let Some(next) = sum.checked_add(*head) else { return None; };
+        sum = next;
+        rest = tail;
+    }
+    Some(sum)
+}
+
+// Stop at the first row reaching the rounded-up share. Reserve at least
+// one row for each later slot. The last slot takes all remaining rows.
+#[never_panics]
+fn cut(costs: &[usize], total: usize, slots: usize) -> (&[usize], usize)
+    requires count { 0 < slots × slots ≤ length costs.now }
+    requires sum { total ≡ cost costs.now }
+    ensures consumed { length result.0.now < length costs.now }
+    ensures reserved { slots ≤ length result.0.now + 1 }
+    ensures last { slots ≡ 1 → length result.0.now ≡ 0 }
+    ensures exact { result.1 ≡ cost result.0.now }
+    ensures share { result.0.now ≡ suffix (length costs.now) total slots costs.now }
+{
+    let units = if total == 0 { costs.len() } else { total };
+    let threshold = (units - 1) / slots;
+    let mut rest = costs;
+    let mut left = total;
+    let mut done = 0usize;
+    while rest.len() >= slots && (slots == 1 || done <= threshold) {
+        let (head, tail) = rest.split_first().unwrap();
+        left -= *head;
+        rest = tail;
+        done = if total == 0 { costs.len() - rest.len() } else { total - left };
+    }
+    (rest, left)
+}

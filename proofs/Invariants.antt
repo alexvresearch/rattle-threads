@@ -1,9 +1,9 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use Chunks, Fold, Partition
+from Rattle.threads.specs use Chunks, Fold, Partition, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
-from Prim.Native.Nat use ◌+◌
+from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
 from std.List use List, map, ◌++◌
 from std.Path use ◌≡◌
@@ -71,5 +71,41 @@ batch-impl-Pool-try_join_all g = record {
     left : now.slot-iterator ≡ map (λ out. (None, Some out)) more;
     all : Paired (λ job out. g.F-FnOnce.post job tt out)
         now.args.jobs (map Ok now.values ++ more);
+  };
+}
+
+abbrev pub weighted-checked_total : goal.weighted-checked_total-given {0}
+weighted-checked_total = record {
+  loop-rest = λ now. record {
+    all : now.sum + cost now.rest.now ≡ cost now.args.costs.now;
+  };
+}
+
+abbrev pub weighted-cut : goal.weighted-cut-given {0}
+weighted-cut = record {
+  loop-rest = λ now. record {
+    count : length now.rest.now ≤ length now.args.costs.now;
+    room : now.slots ≤ length now.rest.now + 1;
+    exact : now.left ≡ cost now.rest.now;
+    budget : now.left ≤ now.total;
+    first : length now.rest.now ≡ length now.args.costs.now → now.done ≡ 0;
+    value : now.done ≡ progress (length now.args.costs.now) now.total (length now.rest.now) now.left;
+    limit : now.threshold ≡ threshold (length now.args.costs.now) now.total now.slots;
+    same : suffix (length now.args.costs.now) now.total now.slots now.rest.now
+      ≡ suffix (length now.args.costs.now) now.total now.slots now.args.costs.now;
+  };
+}
+
+abbrev pub weighted-impl-Pool-weighted_chunks : goal.weighted-impl-Pool-weighted_chunks-given {0}
+weighted-impl-Pool-weighted_chunks = record {
+  loop-slots = λ now. record {
+    size : now.start + length now.rest.now ≡ length now.args.costs.now;
+    count : length now.chunks + now.slots ≡ min now.args.self.now.threads (length now.args.costs.now);
+    room : now.slots ≤ length now.rest.now;
+    empty : now.slots ≡ 0 → length now.rest.now ≡ 0;
+    exact : now.total ≡ cost now.rest.now;
+    done : (tail : _) → Weighted now.slots now.start tail now.rest.now
+      → Weighted (min now.args.self.now.threads (length now.args.costs.now))
+          0 (now.chunks ++ tail) now.args.costs.now;
   };
 }

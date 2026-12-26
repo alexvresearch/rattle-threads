@@ -1,0 +1,56 @@
+use threads::Pool;
+
+// Sum the scores of each node's neighbors. Count one addition per edge.
+fn score(
+    pool: &Pool, links: &[Vec<usize>], scores: &[usize], chunks: Vec<(usize, usize)>,
+) -> (Vec<usize>, Vec<usize>) {
+    let mut jobs = Vec::new();
+    for (start, end) in chunks {
+        let rows = &links[start..end];
+        jobs.push(move || {
+            let mut sums = Vec::new();
+            let mut additions = 0usize;
+            for row in rows {
+                let mut sum = 0usize;
+                for index in row.as_slice() {
+                    let Some(value) = scores.get(*index) else { return Err("unknown node"); };
+                    let Some(next) = sum.checked_add(*value) else { return Err("score overflow"); };
+                    sum = next;
+                    additions += 1;
+                }
+                sums.push(sum);
+            }
+            Ok((sums, additions))
+        });
+    }
+    let mut result = Vec::new();
+    let mut work = Vec::new();
+    for (sums, additions) in pool.try_join_all(jobs).unwrap() {
+        for sum in sums {
+            result.push(sum);
+        }
+        work.push(additions);
+    }
+    (result, work)
+}
+
+fn main() {
+    let pool = Pool::new(3);
+    let links = [
+        vec![0usize, 1, 2, 3, 4, 5, 6, 7], vec![2, 3, 4, 5], vec![0, 1, 6, 7],
+        vec![0, 2], vec![0, 1], vec![1, 7], vec![0], vec![1],
+    ];
+    let scores = [1usize, 2, 3, 4, 5, 6, 7, 8];
+    let mut costs = Vec::new();
+    for row in &links {
+        costs.push(row.len());
+    }
+    let weighted = pool.weighted_chunks(&costs).unwrap();
+    let equal = vec![(0usize, 3usize), (3, 6), (6, 8)];
+    let (baseline, by_rows) = score(&pool, &links, &scores, equal);
+    let (sums, by_edges) = score(&pool, &links, &scores, weighted);
+    assert_eq!(sums, baseline);
+    println!("neighbor sums {sums:?}");
+    println!("additions by row count {by_rows:?}");
+    println!("additions by edge count {by_edges:?}");
+}

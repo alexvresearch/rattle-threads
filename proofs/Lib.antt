@@ -1,8 +1,10 @@
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use Chunks, Fold, Partition
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.threads.specs use Chunks, Fold, Partition, Weighted, cost, more, suffix
+use Rattle.threads.crate.proofs.Weight as weight
+from std.Bool use true, false
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
@@ -14,6 +16,7 @@ from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
 pub mod Mutable
 pub mod Batch
+pub mod Weight
 
 pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
 visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
@@ -371,3 +374,83 @@ batch-impl-Pool-try_join_all-returns-in-Err-clause-failure g it = λ bad failed.
       (Err bad.1) at.more at.left first (grind default_tactic) in
     (values, next.0, grind default_tactic,
       subst (Paired post it.args.jobs) (ap (λ tail. map Ok values ++ tail) next.2) at.all)
+
+-- Appending the returned range preserves coverage by any plan of the tail.
+pub weighted-impl-Pool-weighted_chunks-loop-slots-preserved :
+    needs.weighted-impl-Pool-weighted_chunks-loop-slots-preserved-goal
+weighted-impl-Pool-weighted_chunks-loop-slots-preserved it =
+    let before = it.loop-slots in
+    let rest = before.rest.now in
+    let all = it.args.costs.now in
+    let budget = min it.args.self.now.threads (length all) in
+    let part : ℕ × ℕ = (before.start, it.end.result) in
+    let share = it.cut-tail.ensures.share
+      ∙ ap (λ total. suffix (length rest) total before.slots rest) before.invariant.exact in
+    let size : it.end.result + length it.cut-tail.result.0.now ≡ length all = grind default_tactic in
+    record {
+      size = size;
+      count = grind default_tactic;
+      room = grind default_tactic;
+      empty = λ last. it.cut-tail.ensures.last (grind default_tactic);
+      exact = it.cut-tail.ensures.exact;
+      done = λ tail later.
+        subst (λ now. Weighted budget 0 now all)
+          (sym (ap (λ ps. ps ++ tail) it.push.ensures.value ∙ append_assoc before.chunks [ part ] tail))
+          (before.invariant.done (part ∷ tail)
+            (it.loop-slots-test.is, refl, grind default_tactic,
+              sym (ap (λ xs. it.end.result + length xs) share) ∙ size ∙ sym before.invariant.size,
+              subst (λ xs. Weighted (before.slots - 1) it.end.result tail xs) share
+                (rw (sym it.slots.is) later)));
+    }
+
+pub weighted-impl-Pool-weighted_chunks-returns-clause-plan :
+    needs.weighted-impl-Pool-weighted_chunks-returns-clause-plan-goal
+weighted-impl-Pool-weighted_chunks-returns-clause-plan it = λ parts returned.
+    let before = it.loop-slots in
+    let budget = min it.args.self.now.threads (length it.args.costs.now) in
+    let same : before.chunks ≡ parts = cc only returned in
+    let size : length parts ≡ budget = grind default_tactic in
+    let none : before.slots ≡ 0 = omega only it.loop-slots-test.is in
+    let plan = before.invariant.done [] (none, no-items before.rest.now (before.invariant.empty none)) in
+    let exact = it.checked_total-total.ensures.exact it.in-Some.field-0 it.in-Some.is in
+    (grind default_tactic, size,
+      subst (λ now. Weighted (length parts) 0 now it.args.costs.now)
+        (append-nil _ ∙ same) (rw size plan))
+
+pub weighted-checked_total-loop-rest-preserved : needs.weighted-checked_total-loop-rest-preserved-goal
+weighted-checked_total-loop-rest-preserved it =
+    let pair = it.unwrap-head.result in
+    let first : it.loop-rest.rest.now ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
+    let split : cost it.loop-rest.rest.now ≡ pair.0.now + cost pair.1.now = ap cost first in
+    record { all = grind default_tactic; }
+
+pub weighted-checked_total-returns-clause-exact : needs.weighted-checked_total-returns-clause-exact-goal
+weighted-checked_total-returns-clause-exact it = λ sum returned.
+    let empty = no-items it.loop-rest.rest.now (grind default_tactic) in
+    let zero : cost it.loop-rest.rest.now ≡ 0 = ap cost empty in
+    grind default_tactic
+
+pub weighted-cut-loop-rest-preserved : needs.weighted-cut-loop-rest-preserved-goal
+weighted-cut-loop-rest-preserved it =
+    let pair = it.unwrap-head.result in
+    let rest = it.loop-rest.rest.now in
+    let first : rest ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
+    let split : cost rest ≡ pair.0.now + cost pair.1.now = ap cost first in
+    let rows = length it.args.costs.now in
+    let take : more rows it.args.total it.args.slots rest ≡ true = grind default_tactic in
+    record {
+      count = grind default_tactic;
+      room = grind default_tactic;
+      exact = grind default_tactic;
+      budget = grind default_tactic;
+      first = grind default_tactic;
+      value = grind default_tactic;
+      limit = it.loop-rest.invariant.limit;
+      same = weight.step rows it.args.total it.args.slots pair.0.now rest pair.1.now first take
+        ∙ it.loop-rest.invariant.same;
+    }
+
+pub weighted-cut-returns-clause-share : needs.weighted-cut-returns-clause-share-goal
+weighted-cut-returns-clause-share it =
+    weight.stop (length it.args.costs.now) it.args.total it.args.slots it.loop-rest.rest.now
+      (grind default_tactic) ∙ it.loop-rest.invariant.same

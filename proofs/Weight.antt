@@ -1,0 +1,21 @@
+mod Weight where
+from Prim.Native.Nat use ℕ
+from Rattle.threads.specs use more, suffix
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌≡◌, ◌∙◌
+
+-- One pass through the loop leaves the same mathematical suffix to return.
+pub step : (rows total slots x : ℕ) (rest tail : List ℕ)
+    → rest ≡ x ∷ tail → more rows total slots rest ≡ true
+    → suffix rows total slots tail ≡ suffix rows total slots rest
+step rows total slots x rest tail first take =
+    let scan = suffix rows total slots in
+    let yes = sym (ap (more rows total slots) first) ∙ take in
+    sym (ap scan first ∙ ap (λ b. cond b (scan tail) (x ∷ tail)) yes)
+
+pub stop : (rows total slots : ℕ) (rest : List ℕ)
+    → more rows total slots rest ≡ false → rest ≡ suffix rows total slots rest
+stop rows total slots [] done = refl
+stop rows total slots (x ∷ xs) done =
+    sym (ap (λ b. cond b (suffix rows total slots xs) (x ∷ xs)) done)
