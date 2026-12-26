@@ -1,0 +1,87 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::{Pool, try_map, try_map_in_place};
+
+// Neither the original nor its proposed replacement implements Clone.
+struct Tracked<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn cleanup(threads: usize, first: usize) {
+    let originals: Vec<_> = (0..5).map(|_| AtomicUsize::new(0)).collect();
+    let proposals: Vec<_> = (0..5).map(|_| AtomicUsize::new(0)).collect();
+    let calls: Vec<_> = (0..5).map(|_| AtomicUsize::new(0)).collect();
+    {
+        let mut items: Vec<_> = (0..5).map(|i| Tracked(i, &originals[i])).collect();
+        let answer = try_map_in_place(threads, &mut items, &|item: &Tracked<'_>| {
+            let i = item.0;
+            calls[i].fetch_add(1, Relaxed);
+            let proposed = Tracked(i + 10, &proposals[i]);
+            if i == first || i == first + 2 { Err(proposed) } else { Ok(proposed) }
+        });
+        let failed = first < originals.len();
+        assert_eq!(answer.is_err(), failed);
+        assert_eq!(items.len(), originals.len());
+        for i in 0..items.len() {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(items[i].0, if failed { i } else { i + 10 });
+            assert_eq!(originals[i].load(Relaxed), if failed { 0 } else { 1 });
+            // On failure only the selected error survives among the proposals.
+            assert_eq!(proposals[i].load(Relaxed), if failed && i != first { 1 } else { 0 });
+        }
+        if let Err((index, error)) = answer {
+            assert_eq!(index, first);
+            assert_eq!(error.0, first + 10);
+        }
+    }
+    for count in &originals {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+    for count in &proposals {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+}
+
+fn halve(n: &usize) -> Result<usize, usize> {
+    if *n % 2 == 0 { Ok(*n / 2) } else { Err(*n) }
+}
+
+fn nested(pool: &Pool) {
+    let mut rows = vec![vec![8usize, 2], vec![4, 7, 3], vec![5]];
+    let halve_row = |row: &Vec<usize>| try_map(pool.threads(), row, &halve);
+    let failed = try_map_in_place(pool.threads(), &mut rows, &halve_row);
+    assert_eq!(failed, Err((1, (1, 7))));
+    assert_eq!(rows, vec![vec![8, 2], vec![4, 7, 3], vec![5]]);
+
+    rows[1] = vec![4, 6, 10];
+    rows[2] = vec![12];
+    assert_eq!(try_map_in_place(pool.threads(), &mut rows, &halve_row), Ok(()));
+    assert_eq!(rows, vec![vec![4, 1], vec![2, 3, 5], vec![6]]);
+}
+
+fn main() {
+    for threads in [0usize, 1, 2, 4, 8] {
+        let mut items = vec![8usize, 7, 4, 3, 2];
+        assert_eq!(try_map_in_place(threads, &mut items, &halve), Err((1, 7)));
+        assert_eq!(items, vec![8, 7, 4, 3, 2]);
+
+        let mut empty = Vec::new();
+        let calls = AtomicUsize::new(0);
+        let answer = try_map_in_place(threads, &mut empty, &|n: &usize| {
+            calls.fetch_add(1, Relaxed);
+            halve(n)
+        });
+        assert_eq!(answer, Ok(()));
+        assert!(empty.is_empty());
+        assert_eq!(calls.load(Relaxed), 0);
+
+        for first in 0..=5 {
+            cleanup(threads, first);
+        }
+        nested(&Pool::new(threads));
+        println!("budget {threads} replacements, retained originals, drops and nested retries ok");
+    }
+}

@@ -80,3 +80,39 @@ where
     }
     Ok(values)
 }
+
+/// Replace the vector only if every callback succeeds. Otherwise leave the
+/// original values in place and return the lowest failing index and its error.
+/// A successful replacement may change the vector's allocation.
+#[never_panics]
+pub fn try_map_in_place<T, E, F>(
+    threads: usize, items: &mut Vec<T>, f: &F,
+) -> Result<(), (usize, E)>
+where
+    T: Drop + Send + Sync,
+    E: Drop + Send,
+    F: Fn<0>(&T) -> Result<T, E> + Sync,
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.old }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+    ensures success {
+        result ≡ Ok tt →
+          Paired (λ it value. F-Fn.post f.now (record { now = it }) (Ok value)) items.old items.new
+    }
+    ensures failure {
+        (bad : _) → result ≡ Err bad →
+          (items.new ≡ items.old)
+          × (prefix : List T) × (rest : List (Result T E)) × (bad.0 ≡ length prefix)
+          × Paired (λ it out. F-Fn.post f.now (record { now = it }) out)
+              items.old (map Ok prefix ++ (Err bad.1 ∷ rest))
+    }
+{
+    match try_map(threads, items, f) {
+        Ok(values) => {
+            *items = values;
+            Ok(())
+        }
+        Err(bad) => Err(bad),
+    }
+}

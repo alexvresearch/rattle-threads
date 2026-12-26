@@ -59,7 +59,7 @@ bazel_dep(name = "rattle_threads")
 local_path_override(module_name = "rattle_threads", path = "../rattle-threads")
 ```
 
-Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Pool, each_chunk, fold_chunks, map, together, try_map}` as needed. The library depends on Rattle’s standard library and uses the default proof configuration.
+Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Pool, each_chunk, fold_chunks, map, together, try_map, try_map_in_place}` as needed. The library depends on Rattle’s standard library and uses the default proof configuration.
 
 ## Operations
 
@@ -71,6 +71,7 @@ Add `"@rattle_threads//:threads"` to the target’s `deps`. Import `threads::{Po
 | `pool.try_join(left, right)` | Consume two callbacks returning `Result` with the same error type. Both run. Return `Ok((a, b))` when both succeed, otherwise the leftmost error. Use `join` to retain both errors. |
 | `map(n, &items, &f)` | Return one answer for each input in input order. Empty input calls no callbacks. |
 | `try_map(n, &items, &f)` | Run `f(&item) -> Result<U, E>` once per item. Return `Ok(Vec<U>)` in input order or `Err((index, error))` for the lowest failing index, starting at zero. Empty input returns an empty vector. |
+| `try_map_in_place(n, &mut items, &f)` | Replace a `Vec<T>` with the ordered results of `f(&T) -> Result<T, E>` and return `Ok(())` only if every call succeeds. On failure keep the originals and return the lowest failing index and its error. |
 | `fold_chunks(n, &items, width, initial, &summarize, &merge)` | Summarize borrowed chunks in parallel and fold their answers from left to right. Width zero means one. |
 | `each_chunk(n, &mut items, width, &f)` | Call `f(chunk_number, part)` on disjoint, consecutive chunks. Numbers start at zero. The last chunk may be short. The caller must supply a positive width. |
 | `together(n, &work)` | Run `work()` a total of `max(n, 1)` times, including once on the caller. The caller takes back unclaimed work before returning. |
@@ -89,6 +90,22 @@ account 1 needs 300 more cents
 ```
 
 `try_map` uses `map` to finish all callbacks before scanning their answers in order. This takes storage proportional to the input length. On failure it drops the successes and every other error before returning. Use `map` directly to keep each `Result`. Neither operation rolls back callback side effects.
+
+### Replace a whole batch or retry (unreleased)
+
+The [packing example](examples/try_map_in_place.rt) converts order quantities to carton counts. Orders 1 and 2 cannot fill cartons of six exactly. The first attempt leaves all four quantities available for a retry with cartons of two.
+
+```sh
+./run examples/try_map_in_place.rt
+```
+
+```text
+cartons of 6 leave 2 units over in order 1
+units per order still [24, 20, 10, 36]
+cartons of 2 per order [12, 10, 5, 18]
+```
+
+`try_map_in_place` passes the budget and a shared borrow of the originals to `try_map`. Every item gets one call, even after a rejection. Empty input succeeds without a call. The caller moves the completed vector into place on success, so the allocation and capacity may change. This takes extra storage proportional to the batch length and requires no `Clone`. A returned error leaves the original vector in place. Callback side effects, including changes through interior mutability, are outside this guarantee.
 
 ### Combine chunk summaries (unreleased)
 
@@ -114,7 +131,7 @@ Thread budgets of zero and one select serial execution. A serial join runs left 
 
 The budget applies to each call. Calls share a process-wide board of work. Helpers are started on demand and may remain asleep until the program exits. A system refusal to create a thread leaves more work to the caller. `threads()` reports the requested capacity after normalization. It cannot measure actual OS threads. Nested and concurrent calls share helpers and have no isolation or combined thread cap. Choose realistic budgets, especially for `together`, which prepares one work item per extra slot.
 
-Callbacks must not panic. For joins, this applies to dropping either closure, either answer and any error. For `map`, `try_map` and `fold_chunks`, dropping an output, error or summary must also be non-panicking. Use `Result` to report expected failures. A returned error does not cancel its peer. The library offers no panic recovery or isolation for a panicking task.
+Callbacks must not panic. For joins, this applies to dropping either closure, either answer and any error. For `map`, `try_map`, `try_map_in_place` and `fold_chunks`, dropping an output, error or summary must also be non-panicking. This includes dropping the originals when `try_map_in_place` succeeds. Use `Result` to report expected failures. A returned error does not cancel its peer. The library offers no panic recovery or isolation for a panicking task.
 
 ## Compare two transformations
 
@@ -137,10 +154,14 @@ scheduling for operations that use workers.
 | Command | Scope |
 | --- | --- |
 | `./run prove` | Check the three Bazel library targets with AnTT. |
-| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [fallible map](tests/try_map.rt) and [chunk fold](tests/fold_chunks.rt) tests. |
+| `./run test` | Compile and execute the [worker](crew/tests/main.rt), [chunk](pieces/tests/main.rt), [owned join](tests/main.rt), [fallible join](tests/fallible.rt), [fallible map](tests/try_map.rt), [batch replacement](tests/try_map_in_place.rt) and [chunk fold](tests/fold_chunks.rt) tests. |
 | `./run check` | Run the tests, top-level examples and proofs. |
 
-The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All four `Pool` methods, `try_map` and `fold_chunks` rule out panics under their stated preconditions. The fallible join requires the left callback to have succeeded whenever the right error is selected. For a `try_map` error at index `i`, the proof accounts for every callback result, with exactly `i` successes before the selected error. For `fold_chunks`, the proof connects the full partition of the input to one summary per chunk and a left fold of those summaries using both callback contracts. No proof of scheduling fairness, progress or thread creation follows from these postconditions.
+The proofs check how the board returns unclaimed work and how callbacks transform each chunk. They relate ordered map outputs and each join result to their callback contracts. All four `Pool` methods, `try_map`, `try_map_in_place` and `fold_chunks` rule out panics under their stated preconditions.
+
+The fallible join requires the left callback to have succeeded whenever the right error is selected. For a `try_map` or `try_map_in_place` error at index `i`, the proof accounts for every callback result, with exactly `i` successes before the selected error. For `try_map_in_place`, the proof also shows that a returned error preserves the original sequence and that success pairs each original with its replacement in order.
+
+For `fold_chunks`, the proof connects the full partition of the input to one summary per chunk and a left fold of those summaries using both callback contracts. No proof of scheduling fairness, progress or thread creation follows from these postconditions.
 
 The runtime programs are built separately with `--unproved -O3`. Tests count callback invocations and drops, check nested and concurrent calls, and keep owned answers across repeated joins. These are runtime observations.
 
