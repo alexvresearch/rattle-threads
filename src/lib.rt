@@ -9,6 +9,7 @@ ghost { from Rattle.threads_pieces.specs use Paired };
 
 mod fallible;
 
+pub use fallible::try_map;
 pub use threads_crew::together;
 pub use threads_pieces::{each_chunk, map};
 

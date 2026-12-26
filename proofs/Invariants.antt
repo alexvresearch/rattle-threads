@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use Ok, ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.threads.crate.given {𝓁} as goal
+from Rattle.threads_pieces.specs use Paired
+from std.List use map, ◌++◌
+
+-- The unconsumed answers still follow a prefix of successes in input order.
+abbrev pub fallible-try_map : (generics : _) → goal.fallible-try_map-given {0} generics
+fallible-try_map generics = record {
+  loop-answer = λ now. record {
+    all : Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out)
+        now.args.items.now (map Ok now.values ++ now.answer-iterator);
+  };
+}

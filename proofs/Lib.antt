@@ -1,12 +1,12 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use Ok, Result, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_pieces.specs use Paired, chunk
 from native.List use length
-from std.List use List, [], ◌∷◌
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ◌≡◌, ◌∙◌, subst, sym
+from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
 pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
 visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
@@ -42,3 +42,42 @@ fallible-impl-Pool-try_join-returns-clause-failure g it = λ error failed.
       | inl left ↦ inl (grind default_tactic, (it.join.result.1, it.join.ensures.second))
       | inr right ↦ inr ((right.in-Ok.field-0, rw right.in-Ok.is at it.join.ensures.first), grind default_tactic)
     ]
+
+-- Move one successful result from the iterator to the collected prefix.
+push-ok : {A E : Type 0} (values : List A) (value : A) (rest : List (Result A E))
+    → map Ok (values ++ [ value ]) ++ rest ≡ map Ok values ++ (Ok value ∷ rest)
+push-ok [] value rest = refl
+push-ok (first ∷ values) value rest = ap (λ tail. Ok first ∷ tail) (push-ok values value rest)
+
+-- An empty iterator leaves one successful answer for every input.
+all-ok : {T A E : Type 0} (P : T → Result A E → Type 0) (items : List T) (values : List A)
+    → Paired P items (map Ok values) → Paired (λ x y. P x (Ok y)) items values
+all-ok P [] [] _ = tt
+all-ok P [] (_ ∷ _) impossible = absurd impossible.lower
+all-ok P (_ ∷ _) [] impossible = absurd impossible.lower
+all-ok P (_ ∷ items) (_ ∷ values) (here, more) = (here, all-ok P items values more)
+
+pub fallible-try_map-loop-answer-preserved : needs.fallible-try_map-loop-answer-preserved-goal
+fallible-try_map-loop-answer-preserved g it =
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let values = it.loop-answer.values in
+    let value = it.in-Ok.field-0 in
+    let rest = it.borrow-next.new in
+    let next : it.loop-answer.answer-iterator ≡ Ok value ∷ rest = grind default_tactic in
+    record {
+      all = subst (Paired post it.args.items.now)
+        (ap (λ tail. map Ok values ++ tail) next
+          ∙ sym (ap (λ xs. map Ok xs ++ rest) it.push.ensures.value ∙ push-ok values value rest))
+        it.loop-answer.invariant.all;
+    }
+
+pub fallible-try_map-returns-clause-success : needs.fallible-try_map-returns-clause-success-goal
+fallible-try_map-returns-clause-success g it = λ values returned.
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let none : it.loop-answer.answer-iterator ≡ [] = grind default_tactic in
+    let same : it.loop-answer.values ≡ values = cc only returned in
+    all-ok post it.args.items.now values (subst (Paired post it.args.items.now)
+      (ap (λ tail. map Ok it.loop-answer.values ++ tail) none ∙ append-nil _ ∙ ap (map Ok) same)
+      it.loop-answer.invariant.all)

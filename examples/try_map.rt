@@ -1,0 +1,14 @@
+use threads::try_map;
+
+fn main() {
+    let balances = [900usize, 200, 150, 700];
+    for fee in [100usize, 500] {
+        let charged = try_map(4, &balances, &|balance: &usize| {
+            if *balance >= fee { Ok(*balance - fee) } else { Err(fee - *balance) }
+        });
+        match charged {
+            Ok(values) => println!("remaining balances in cents {values:?}"),
+            Err((index, short)) => println!("account {index} needs {short} more cents"),
+        }
+    }
+}
