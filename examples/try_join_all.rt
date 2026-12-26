@@ -1,0 +1,21 @@
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::new(3);
+    let vans = [vec![13usize, 8], vec![14, 19], vec![11, 7, 10], vec![20, 18]];
+    let mut loads = [0usize; 4];
+    let mut jobs = Vec::new();
+
+    // Each job owns its packages and borrows only its entry in the load sheet.
+    for (packages, load) in vans.into_iter().zip(loads.iter_mut()) {
+        jobs.push(move || {
+            *load = packages.iter().sum();
+            if *load > 30 { Err(packages) } else { Ok(packages) }
+        });
+    }
+    match pool.try_join_all(jobs) {
+        Ok(ready) => println!("{} vans ready", ready.len()),
+        Err((i, packages)) => println!("van {i} exceeds 30 kg with packages {packages:?}"),
+    }
+    println!("loads in kg {loads:?}");
+}

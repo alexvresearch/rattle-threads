@@ -1,11 +1,11 @@
-from RattleGenerated.Prelude use Ok, Some, ThisTarget
+from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
 from Rattle.threads.specs use Chunks, Fold, Partition
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use ◌+◌
 from native.List use length
-from std.List use map, ◌++◌
+from std.List use List, map, ◌++◌
 from std.Path use ◌≡◌
 
 -- The unconsumed answers still follow a prefix of successes in input order.
@@ -55,5 +55,21 @@ chunks_mut-collect generics = record {
     left : Every (λ slot. (answer : _) × (slot.1 ≡ Some answer)) now.slot-iterator;
     done : (tail : _) → Paired (λ slot answer. slot.1 ≡ Some answer) now.slot-iterator tail
       → Paired (λ slot answer. slot.1 ≡ Some answer) now.args.slots (now.answers ++ tail);
+  };
+}
+
+-- Queue each one-shot job in order. After the scheduler returns, the
+-- unconsumed slots carry all answers following the successful prefix.
+abbrev pub batch-impl-Pool-try_join_all : (g : _) → goal.batch-impl-Pool-try_join_all-given {0} g
+batch-impl-Pool-try_join_all g = record {
+  loop-job = λ now. record {
+    waiting : now.slots ++ map (λ job. (Some job, None)) now.job-iterator
+      ≡ map (λ job. (Some job, None)) now.args.jobs;
+  };
+  loop-slot = λ now. record {
+    more : List (Result g.U.Value g.E.Value);
+    left : now.slot-iterator ≡ map (λ out. (None, Some out)) more;
+    all : Paired (λ job out. g.F-FnOnce.post job tt out)
+        now.args.jobs (map Ok now.values ++ more);
   };
 }

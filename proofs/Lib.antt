@@ -1,8 +1,9 @@
-from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.threads.specs use Chunks, Fold, Partition
+use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_pieces.specs use Every, Paired, chunk
@@ -12,6 +13,7 @@ from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
 pub mod Mutable
+pub mod Batch
 
 pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
 visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
@@ -283,3 +285,89 @@ chunks_mut-map_chunks_mut-returns-clause-ordered g it =
     rw it.end-items (rw it.max.ensures.value at
       (ordered post it.max.result 0 slots.new it.collect.result it.args.items.old it.borrow-split.new
         done (rw after it.collect.ensures.value)))
+
+pub batch-impl-Pool-try_join_all-loop-job-preserved : needs.batch-impl-Pool-try_join_all-loop-job-preserved-goal
+batch-impl-Pool-try_join_all-loop-job-preserved g it =
+    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
+    let job = it.in-Some.field-0 in
+    let later = map queued it.borrow-next.new in
+    let first : it.loop-job.job-iterator ≡ job ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      waiting = ap (λ slots. slots ++ later) it.push.ensures.value
+        ∙ append_assoc it.loop-job.slots [ queued job ] later
+        ∙ ap (λ jobs. it.loop-job.slots ++ map queued jobs) (sym first)
+        ∙ it.loop-job.invariant.waiting;
+    }
+
+pub batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready :
+    needs.batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready-goal
+batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready g it = λ place inside new.
+    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
+    let before : it.deref_mut.result.old ≡ it.loop-job.slots = grind default_tactic in
+    let none : it.loop-job.job-iterator ≡ [] = grind default_tactic in
+    let same = before ∙ sym (append-nil _) ∙ ap (λ jobs. it.loop-job.slots ++ map queued jobs) (sym none)
+      ∙ it.loop-job.invariant.waiting in
+    let ready = batch.ready (Result g.U.Value g.E.Value) (λ job. g.F-FnOnce.pre job tt)
+      it.args.jobs it.requires.accepts place (rw (sym same) inside) in
+    let one = ap (chunk 1 place) same ∙ ready.1 in
+    record { lower = record { one = ap length one; ready = (ready.0, one, ready.2); }; }
+
+pub batch-impl-Pool-try_join_all-loop-slot-init : needs.batch-impl-Pool-try_join_all-loop-slot-init-goal
+batch-impl-Pool-try_join_all-loop-slot-init g it =
+    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+    let before : it.deref_mut.result.old ≡ it.loop-job.slots = grind default_tactic in
+    let none : it.loop-job.job-iterator ≡ [] = grind default_tactic in
+    let same = before ∙ sym (append-nil _) ∙ ap (λ jobs. it.loop-job.slots ++ map queued jobs) (sym none)
+      ∙ it.loop-job.invariant.waiting in
+    let after : it.into_iter-2.result ≡ it.deref_mut.result.new = grind default_tactic in
+    let complete = batch.finished post it.args.jobs it.deref_mut.result.new
+      (it.deref_mut.range-last_length ∙ ap length same) λ place inside job at.
+        (it.each_chunk.ensures.value place (rw same inside)).lower job (ap (chunk 1 place) same ∙ at) in
+    let empty : it.with_capacity-values.result ≡ [] = grind default_tactic in
+    record {
+      more = complete.0;
+      left = after ∙ complete.1;
+      all = rw empty complete.2;
+    }
+
+pub batch-impl-Pool-try_join_all-loop-slot-preserved : needs.batch-impl-Pool-try_join_all-loop-slot-preserved-goal
+batch-impl-Pool-try_join_all-loop-slot-preserved g it =
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+    let at = it.loop-slot.invariant in
+    let values = it.loop-slot.values in
+    let value = it.in-Ok.field-0 in
+    let first : it.loop-slot.slot-iterator ≡ it.in-Some-next.field-0 ∷ it.borrow-next-2.new = grind default_tactic in
+    let next = batch.consume it.loop-slot.slot-iterator it.borrow-next-2.new it.in-Some-next.field-0
+      (Ok value) at.more at.left first (grind default_tactic) in
+    record {
+      more = next.0;
+      left = next.1;
+      all = subst (Paired post it.args.jobs)
+        (ap (λ tail. map Ok values ++ tail) next.2
+          ∙ sym (ap (λ xs. map Ok xs ++ next.0) it.push-in-Ok.ensures.value ∙ push-ok values value next.0))
+        at.all;
+    }
+
+pub batch-impl-Pool-try_join_all-returns-clause-success :
+    needs.batch-impl-Pool-try_join_all-returns-clause-success-goal
+batch-impl-Pool-try_join_all-returns-clause-success g it = λ values returned.
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+    let at = it.loop-slot.invariant in
+    let none : it.loop-slot.slot-iterator ≡ [] = grind default_tactic in
+    let same : it.loop-slot.values ≡ values = cc only returned in
+    all-ok post it.args.jobs values (subst (Paired post it.args.jobs)
+      (ap (λ tail. map Ok it.loop-slot.values ++ tail) (batch.empty g.F.Value at.more (sym none ∙ at.left))
+        ∙ append-nil _ ∙ ap (map Ok) same) at.all)
+
+pub batch-impl-Pool-try_join_all-returns-in-Err-clause-failure :
+    needs.batch-impl-Pool-try_join_all-returns-in-Err-clause-failure-goal
+batch-impl-Pool-try_join_all-returns-in-Err-clause-failure g it = λ bad failed.
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+    let at = it.loop-slot.invariant in
+    let values = it.loop-slot.values in
+    let first : it.loop-slot.slot-iterator ≡ it.in-Some-next.field-0 ∷ it.borrow-next-2.new = grind default_tactic in
+    let next = batch.consume it.loop-slot.slot-iterator it.borrow-next-2.new it.in-Some-next.field-0
+      (Err bad.1) at.more at.left first (grind default_tactic) in
+    (values, next.0, grind default_tactic,
+      subst (Paired post it.args.jobs) (ap (λ tail. map Ok values ++ tail) next.2) at.all)

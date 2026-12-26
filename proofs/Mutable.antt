@@ -16,7 +16,7 @@ Slot T U = Option (Task T) × Option U
 
 -- Each singleton passed to the scheduler is a slot, regardless of the
 -- requested chunk width. Advancing by one slot visits the next chunk.
-next : {A : Type 0} (x : A) (xs : List A) (i : ℕ)
+pub next : {A : Type 0} (x : A) (xs : List A) (i : ℕ)
     → chunk 1 (suc i) (x ∷ xs) ≡ chunk 1 i xs
 next x xs i =
     let index : suc i * 1 ≡ suc (i * 1) = omega in

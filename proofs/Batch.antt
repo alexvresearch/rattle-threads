@@ -1,0 +1,56 @@
+mod Batch where
+from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌<◌
+from Rattle.threads.crate.proofs.Mutable use next
+from Rattle.threads_pieces.specs use Every, Paired, chunk
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use length
+from std.List use List, [], map, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev Slot : Type 0 → Type 0 → Type 0
+Slot F R = Option F × Option R
+
+abbrev pub queued : (F R : Type 0) → F → Slot F R
+queued F R job = (Some job, None)
+
+abbrev done : {R : Type 0} (F : Type 0) → R → Slot F R
+done F out = (None, Some out)
+
+-- The slot named by a worker contains the original job and its precondition.
+pub ready : {F : Type 0} (R : Type 0) (P : F → Type 0) (jobs : List F)
+    → Every P jobs → (i : ℕ) → i * 1 < length (map (queued F R) jobs)
+    → (job : F) × (chunk 1 i (map (queued F R) jobs) ≡ (Some job, None) ∷ []) × P job
+ready R P [] _ i inside = absurd (omega only inside)
+ready R P (job ∷ jobs) (here, _) zero inside = (job, refl, here)
+ready {F} R P (job ∷ jobs) (_, more) (suc i) inside =
+    let tail = ready R P jobs more i (omega only inside) in
+    (tail.0, next (queued F R job) (map (queued F R) jobs) i ∙ tail.1, tail.2)
+
+-- All jobs have been consumed and the slot at each position now holds
+-- the answer described by that job's contract.
+pub finished : {F R : Type 0} (P : F → R → Type 0) (jobs : List F) (slots : List (Slot F R))
+    → length slots ≡ length (map (queued F R) jobs)
+    → ((i : ℕ) → i * 1 < length (map (queued F R) jobs)
+      → (job : F) → chunk 1 i (map (queued F R) jobs) ≡ (Some job, None) ∷ []
+      → (out : R) × (chunk 1 i slots ≡ (None, Some out) ∷ []) × P job out)
+    → (answers : List R) × (slots ≡ map (done F) answers) × Paired P jobs answers
+finished P [] [] _ _ = ([], refl, tt)
+finished P [] (_ ∷ _) count _ = absurd (omega only count)
+finished P (_ ∷ _) [] count _ = absurd (omega only count)
+finished {F} {R} P (job ∷ jobs) (slot ∷ slots) count each =
+    let first = each 0 omega job refl in
+    let is : slot ∷ [] ≡ (None, Some first.0) ∷ [] = first.1 in
+    let rest = finished P jobs slots (omega only count) λ i inside task at.
+      let later = each (suc i) (omega only inside) task (next (queued F R job) (map (queued F R) jobs) i ∙ at) in
+      (later.0, sym (next slot slots i) ∙ later.1, later.2) in
+    (first.0 ∷ rest.0, cc only (is, rest.1), (first.2, rest.2))
+
+pub consume : {F R : Type 0} (slots rest : List (Slot F R)) (slot : Slot F R) (out : R) (more : List R)
+    → slots ≡ map (done F) more → slots ≡ slot ∷ rest → slot.1 ≡ Some out
+    → (later : List R) × (rest ≡ map (done F) later) × (more ≡ out ∷ later)
+consume slots rest slot out [] left first is = absurd (cc only (left, first))
+consume slots rest slot out (_ ∷ more) left first is = (more, cc only (left, first), cc only (left, first, is))
+
+pub empty : {R : Type 0} (F : Type 0) (more : List R) → [] ≡ map (done F) more → more ≡ []
+empty F [] _ = refl
+empty F (_ ∷ _) is = absurd (cc only is)

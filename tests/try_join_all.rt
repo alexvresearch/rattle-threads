@@ -1,0 +1,97 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Tracked<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+// Jobs move their captures, borrow distinct counters and return non-Clone answers.
+fn cleanup(pool: &Pool, count: usize, failures: usize) {
+    let mut attempts = vec![0usize; count];
+    let captures: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let answers: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let mut first = count;
+    {
+        let mut jobs = Vec::new();
+        for (i, calls) in attempts.iter_mut().enumerate() {
+            let fails = failures & (1usize << i) != 0;
+            if fails && first == count {
+                first = i;
+            }
+            let capture = Tracked(i, &captures[i]);
+            let answer = Tracked(i, &answers[i]);
+            jobs.push(move || {
+                *calls += 1;
+                drop(capture);
+                if fails { Err(answer) } else { Ok(answer) }
+            });
+        }
+        let result = pool.try_join_all(jobs);
+        for i in 0..count {
+            assert_eq!(attempts[i], 1);
+            assert_eq!(captures[i].load(Relaxed), 1);
+            // The caller still owns the whole success vector or just the first error.
+            let discarded = first < count && i != first;
+            assert_eq!(answers[i].load(Relaxed), if discarded { 1 } else { 0 });
+        }
+        match result {
+            Ok(values) => {
+                assert_eq!(first, count);
+                assert_eq!(values.len(), count);
+                for (i, value) in values.into_iter().enumerate() {
+                    assert_eq!(value.0, i);
+                }
+            },
+            Err((index, error)) => {
+                assert_eq!(index, first);
+                assert_eq!(error.0, first);
+            },
+        }
+    }
+    for drops in &answers {
+        assert_eq!(drops.load(Relaxed), 1);
+    }
+}
+
+fn batch(pool: &Pool, first: usize) -> Result<Vec<Vec<usize>>, (usize, Vec<usize>)> {
+    let mut attempts = [0usize; 5];
+    let mut jobs = Vec::new();
+    for (i, count) in attempts.iter_mut().enumerate() {
+        let payload = vec![i, i + 10];
+        jobs.push(move || {
+            *count += 1;
+            if i == first || i == first + 2 { Err(payload) } else { Ok(payload) }
+        });
+    }
+    let result = pool.try_join_all(jobs);
+    assert_eq!(attempts, [1, 1, 1, 1, 1]);
+    result
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        cleanup(&pool, 0, 0);
+        cleanup(&pool, 1, 0);
+        cleanup(&pool, 1, 1);
+        for failures in 0usize..16 {
+            cleanup(&pool, 4, failures);
+        }
+
+        let failed = batch(&pool, 1);
+        let retained = batch(&pool, 5);
+        let expected = vec![vec![0, 10], vec![1, 11], vec![2, 12], vec![3, 13], vec![4, 14]];
+        for i in 0usize..5 {
+            let (bad, good) = pool.join(|| batch(&pool, i), || batch(&pool, 5));
+            assert_eq!(bad, Err((i, vec![i, i + 10])));
+            assert_eq!(good.unwrap(), expected);
+        }
+        assert_eq!(failed, Err((1, vec![1, 11])));
+        assert_eq!(retained.unwrap(), expected);
+        println!("budget {budget} one-shot jobs, borrowed counters, drops and reuse ok");
+    }
+}
