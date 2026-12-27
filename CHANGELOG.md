@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- More is proved to end: the board, cutting a slice into parts, and the spins before a thread sleeps.
+- The function that waits for a job now has a proved result.
+- The contribution guide says why no proof covers that a call returns.
+
 ## 0.1.0
 
 The first release.

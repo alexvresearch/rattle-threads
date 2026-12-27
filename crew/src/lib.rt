@@ -5,6 +5,7 @@
 //! what no thread took, the caller runs.
 
 #![targets("x86_64-linux")]
+#![total]
 #![never_panics]
 
 ghost { use Rattle.threads_crew.specs as specs };
@@ -29,6 +30,7 @@ const LOOKS: usize = 20_000;
 
 /// Calls `work` on this thread, and on up to `threads - 1` others at the same time. It returns once
 /// they are all done. If the system refuses a thread, fewer help.
+#[partial]
 pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
     requires accepts { F-Fn.pre work.now tt }
     requires never_panics { (call : _) (it : _) → F-Fn.call-allows call it tt panic → ⊥ }
@@ -73,7 +75,7 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
             // These would find nothing left to do, but the scope waits until they ran.
             let rest = BOARD.lock().close(id);
             for helper in rest {
-                helper.run();
+                drop(helper);
             }
             // The scope waits for the others too, but it sleeps at once.
             linger(done, count);
@@ -105,15 +107,11 @@ impl Helper {
     {
         Helper { work }
     }
-
-    fn run(self) {
-        let Helper { work } = self;
-        work.run()
-    }
 }
 
-/// Dropping a helper runs it.
+/// Dropping a helper is how it runs.
 impl Drop for Helper {
+    #[partial]
     fn drop(&mut self);
 }
 
@@ -124,6 +122,7 @@ struct Offer {
 }
 
 impl Drop for Offer {
+    #[partial]
     fn drop(&mut self);
 }
 
@@ -138,6 +137,7 @@ struct Board {
 }
 
 impl Drop for Board {
+    #[partial]
     fn drop(&mut self);
 }
 
@@ -211,6 +211,7 @@ impl Board {
 }
 
 /// Makes sure that `count` threads wait for work, if the system allows that many.
+#[partial]
 fn staff(count: usize) {
     loop {
         let mut board = BOARD.lock();
@@ -236,14 +237,15 @@ fn wake(count: usize) {
 }
 
 /// Runs work for as long as the program lives.
-fn serve() {
+#[partial]
+fn serve() -> ! {
     let mut may_look = true;
     loop {
         let seen = NEWS.load(Acquire);
         let mut board = BOARD.lock();
         if let Some(helper) = board.take() {
             board.unlock();
-            helper.run();
+            drop(helper);
             may_look = true;
         } else if may_look {
             board.looking = board.looking.saturating_add(1);

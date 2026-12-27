@@ -15,6 +15,7 @@ use crate::{BOARD, Helper, LOOKS, staff, wake};
 
 /// Calls `work` with a scope to start jobs in, and returns once they are all done. Jobs may borrow
 /// anything that outlives this call.
+#[partial]
 pub fn scope<'env, F, T>(threads: usize, work: F) -> T
 where
     F: Drop + FnOnce<0>(&mut Scope<'_, 'env>) -> T,
@@ -35,7 +36,7 @@ where
             // This waits for the jobs that a thread took, and the rest run here.
             let rest = BOARD.lock().close(id);
             for helper in rest {
-                helper.run();
+                drop(helper);
             }
             result
         },
@@ -54,6 +55,7 @@ pub struct Scope<'a, 'env> {
 impl<'a, 'env> Scope<'a, 'env> {
     /// Offers a job to the waiting threads. The handle gives its result. If the scope has only one
     /// thread, the job runs before this returns.
+    #[partial]
     pub fn spawn<F, T>(&mut self, work: F) -> Handle<Answer<F, T>>
     where
         F: Drop + FnOnce<0>() -> T + Send + 'env,
@@ -129,28 +131,6 @@ impl<A: HasKey + Drop> Job<A> {
             changed: Condvar::new(),
         }
     }
-
-    fn finish(&self) {
-        self.is_done.store(true, Release);
-        self.changed.notify_all();
-    }
-
-    /// Waits for the thread that has the job.
-    fn wait(&self) {
-        for _ in 0..LOOKS {
-            if self.is_done.load(Acquire) {
-                return;
-            }
-            hint::spin_loop();
-        }
-        loop {
-            let listener = self.changed.listen();
-            if self.is_done.load(Acquire) {
-                return;
-            }
-            listener.wait();
-        }
-    }
 }
 
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
@@ -162,6 +142,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     }
 
     /// Does the job, unless a thread has begun it. No lock is held meanwhile.
+    #[partial]
     fn run(&self)
         requires accepts { F-FnOnce.pre self.now.state.first.job.1 tt }
         requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
@@ -170,10 +151,12 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     {
         let Some(work) = self.begin() else { return; };
         self.end(work());
-        self.finish();
+        self.is_done.store(true, Release);
+        self.changed.notify_all();
     }
 
     /// The closure, for whoever asks first.
+    #[partial]
     fn begin(&self) -> Option<F>
         ensures { (work : _) → result ≡ Some work → work ≡ self.now.state.first.job.1 }
     {
@@ -186,6 +169,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         )
     }
 
+    #[partial]
     fn end(&self, answer: T)
         requires right { F-FnOnce.post self.now.state.first.job.1 tt answer }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
@@ -200,7 +184,29 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         )
     }
 
+    /// Waits for the thread that has the job, and returns the result.
+    #[partial]
+    fn wait(&self) -> T
+        ensures { F-FnOnce.post self.now.state.first.job.1 tt result }
+    {
+        for _ in 0..LOOKS {
+            if self.is_done.load(Acquire) {
+                break;
+            }
+            hint::spin_loop();
+        }
+        loop {
+            // It listens first, so it can't miss the news of a result that comes after the look.
+            let listener = self.changed.listen();
+            if let Some(result) = self.take() {
+                return result;
+            }
+            listener.wait();
+        }
+    }
+
     /// The result, if there is one yet.
+    #[partial]
     fn take(&self) -> Option<T>
         ensures { (it : _) → result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
     {
@@ -228,6 +234,7 @@ impl<A: HasKey + Drop> Model for Handle<A> {
 
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
     /// The job's result if it is there, or the handle again. This never waits for the job.
+    #[partial]
     pub fn try_join(self) -> Result<T, Self>
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
@@ -241,6 +248,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
     }
 
     /// The job's result. If no thread has begun it, it runs here.
+    #[partial]
     pub fn join(self) -> T
         requires accepts { F-FnOnce.pre self.job.1 tt }
         requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
@@ -248,13 +256,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         ensures { F-FnOnce.post self.job.1 tt result }
     {
-        let job = &*self.0;
-        job.run();
-        loop {
-            job.wait();
-            if let Some(result) = job.take() {
-                return result;
-            }
-        }
+        self.0.run();
+        self.0.wait()
     }
 }

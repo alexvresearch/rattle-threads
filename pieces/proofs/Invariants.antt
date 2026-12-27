@@ -14,6 +14,7 @@ abbrev pub split :
     ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ (generics : _)
     → goal.split-given {0} generics
 split generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     few : now.index + length now.rest.old ≤ length now.args.items.old;
     ready : specs.Waits (generics.W-Work.ready now.work.now) now.size now.index now.rest.old;

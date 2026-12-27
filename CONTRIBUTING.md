@@ -51,17 +51,22 @@ overflow and panics, as long as the callbacks don't panic.
 | Errors | The result is the first error in order, and everything before it succeeded. `try_map_in_place` leaves the vector as it was |
 | [The board](crew/specs/Lib.antt) | A caller takes back exactly its own work that no thread took |
 
-The planning and joining around the threads is also proved to end.
+Everything that neither waits nor calls your code is also proved to end: planning and joining
+the work, the board, and the short spins before a thread sleeps.
 
 ### What is not proved
 
-- That a call returns. It waits for its callbacks and for locks, and the standard library
-  promises nothing about when those end. The [tests](tests) run calls inside calls, and many callers at once.
+- **That a call returns.** Every call that uses other threads goes through the standard library's
+  `thread::scope` and `Deferred`, because your callbacks may borrow. Both are marked `#[partial]`,
+  which means that they promise nothing about ending, so no library on top of them can. The
+  standard library does have [locks with levels and promises](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/sync/promise.rt)
+  that are proved to end, but a promise can only be handed to a new thread that borrows nothing.
+  The [tests](tests) run calls inside calls, and many callers at once.
 - How many threads help, which one does what, and how fast.
 - That a scope runs a job which nobody joins. The [tests](tests/scope.rt) count them.
 - The proofs rely on the toolchain and its standard library, including its threads and locks.
 
-Nine private functions in `crew` return nothing and only run, wake, wait for or tell other
-threads, so no clause says what they give: `linger`, `staff`, `wake`, `serve`, `finish`,
-`wait`, `Helper::run`, and `run` and `end` of a job. The job's own invariant checks that `end`
-stores a result of the right closure.
+Six private functions in `crew` return nothing, so no clause says what they give. `linger` and
+`wake` are proved to end. `staff` starts threads, and `serve` is what they run, which never
+returns, as its type says. `run` and `end` of a job state what they need, and that is proved at
+each call. The job's own invariant checks that `end` stores a result of the right closure.
