@@ -2,12 +2,13 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use Chunks, Fold, Partition, Weighted, cost, more, suffix
+from Rattle.threads.specs use Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
 from std.Bool use true, false
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+from Rattle.threads_loops.specs use Partition
 from Rattle.threads_pieces.specs use Every, Paired, chunk
 from native.List use drop, drop_left, length, length-drop, length-take_of_le, take, take_left
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
@@ -67,30 +68,38 @@ all-ok P [] (_ ∷ _) impossible = absurd impossible.lower
 all-ok P (_ ∷ _) [] impossible = absurd impossible.lower
 all-ok P (_ ∷ items) (_ ∷ values) (here, more) = (here, all-ok P items values more)
 
-pub fallible-try_map-loop-answer-preserved : needs.fallible-try_map-loop-answer-preserved-goal
-fallible-try_map-loop-answer-preserved g it =
-    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
-      λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+-- The unread answers follow the values so far, so all answers are values once none is left.
+pub fallible-all_or_first-loop-answer-preserved : needs.fallible-all_or_first-loop-answer-preserved-goal
+fallible-all_or_first-loop-answer-preserved g it =
     let values = it.loop-answer.values in
     let value = it.in-Ok.field-0 in
     let rest = it.borrow-next.new in
     let next : it.loop-answer.answer-iterator ≡ Ok value ∷ rest = grind default_tactic in
     record {
-      all = subst (Paired post it.args.items.now)
-        (ap (λ tail. map Ok values ++ tail) next
-          ∙ sym (ap (λ xs. map Ok xs ++ rest) it.push.ensures.value ∙ push-ok values value rest))
-        it.loop-answer.invariant.all;
+      all = ap (λ xs. map Ok xs ++ rest) it.push.ensures.value ∙ push-ok values value rest
+        ∙ sym (ap (λ tail. map Ok values ++ tail) next) ∙ it.loop-answer.invariant.all;
     }
 
-pub fallible-try_map-returns-clause-success : needs.fallible-try_map-returns-clause-success-goal
-fallible-try_map-returns-clause-success g it = λ values returned.
-    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
-      λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+pub fallible-all_or_first-returns-clause-success : needs.fallible-all_or_first-returns-clause-success-goal
+fallible-all_or_first-returns-clause-success g it = λ values returned.
     let none : it.loop-answer.answer-iterator ≡ [] = grind default_tactic in
     let same : it.loop-answer.values ≡ values = cc only returned in
-    all-ok post it.args.items.now values (subst (Paired post it.args.items.now)
-      (ap (λ tail. map Ok it.loop-answer.values ++ tail) none ∙ append-nil _ ∙ ap (map Ok) same)
-      it.loop-answer.invariant.all)
+    sym it.loop-answer.invariant.all
+      ∙ ap (λ tail. map Ok it.loop-answer.values ++ tail) none ∙ append-nil _ ∙ ap (map Ok) same
+
+pub fallible-impl-Pool-try_map-returns-clause-success : needs.fallible-impl-Pool-try_map-returns-clause-success-goal
+fallible-impl-Pool-try_map-returns-clause-success g it = λ values returned.
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f (record { now = x }) y in
+    all-ok post it.args.items.now values
+      (subst (Paired post it.args.items.now) (it.all_or_first.ensures.success values returned) it.map.ensures.value)
+
+pub fallible-impl-Pool-try_map-returns-clause-failure : needs.fallible-impl-Pool-try_map-returns-clause-failure-goal
+fallible-impl-Pool-try_map-returns-clause-failure g it = λ bad returned.
+    let found = it.all_or_first.ensures.failure bad returned in
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f (record { now = x }) y in
+    (found.0, found.1, found.2, subst (Paired post it.args.items.now) found.3 it.map.ensures.value)
 
 -- Partition produces only valid arguments for the summary function.
 ready-parts {ℓ} : {T B : Type 0} (read : B → List T) (P : B → Type ℓ) (width : ℕ)
@@ -117,31 +126,6 @@ no-items : {T : Type 0} (items : List T) → length items ≡ 0 → items ≡ []
 no-items [] _ = refl
 no-items (_ ∷ _) none = absurd (omega only none)
 
-pub fold-partition-loop-rest-preserved : needs.fold-partition-loop-rest-preserved-goal
-fold-partition-loop-rest-preserved g it =
-    let rest = it.loop-rest.rest.now in
-    let width = it.args.width in
-    let part = it.split_at-part.result.0 in
-    let least : it.min-len.result ≡ min (length rest) width =
-      omega only (it.min-len.ensures.value, it.len.ensures.value) in
-    let some : 0 < length rest = grind default_tactic in
-    let first : part.now ≡ take it.min-len.result rest = grind default_tactic in
-    let back : it.split_at-part.result.1.now ≡ drop it.min-len.result rest = grind default_tactic in
-    record {
-      done = λ tail later.
-        subst (λ now. Partition (λ p. p.now) width now it.args.items.now)
-          (sym (ap (λ ps. ps ++ tail) it.push.ensures.value ∙ append_assoc it.loop-rest.parts [ part ] tail))
-          (it.loop-rest.invariant.done (part ∷ tail)
-            (some, first ∙ ap (λ n. take n rest) least,
-              subst (Partition (λ p. p.now) width tail)
-                (back ∙ ap (λ n. drop n rest) least) later));
-    }
-
-pub fold-partition-returns : needs.fold-partition-returns-goal
-fold-partition-returns g it =
-    subst (λ now. Partition (λ p. p.now) it.args.width now it.args.items.now) (append-nil _)
-      (it.loop-rest.invariant.done [] (no-items it.loop-rest.rest.now (grind default_tactic)))
-
 pub fold-combine-loop-partial-preserved : needs.fold-combine-loop-partial-preserved-goal
 fold-combine-loop-partial-preserved g it =
     let post : g.A.Value → g.U.Value → g.A.Value → Type 0 =
@@ -160,28 +144,31 @@ fold-combine-returns g it =
     let none : it.loop-partial.partial-iterator ≡ [] = grind default_tactic in
     it.loop-partial.invariant.done it.loop-partial.acc (rw none refl)
 
-pub fold-fold_chunks-closure-1-Fn-call-summarize-allowed : needs.fold-fold_chunks-closure-1-Fn-call-summarize-allowed-goal
-fold-fold_chunks-closure-1-Fn-call-summarize-allowed g it = λ does. (_, _, does)
+pub fold-summaries-closure-1-Fn-call-f-allowed : needs.fold-summaries-closure-1-Fn-call-f-allowed-goal
+fold-summaries-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
 
-pub fold-fold_chunks-map-partials-requires-clause-accepts : needs.fold-fold_chunks-map-partials-requires-clause-accepts-goal
-fold-fold_chunks-map-partials-requires-clause-accepts g it =
+pub fold-summaries-map-requires-clause-accepts : needs.fold-summaries-map-requires-clause-accepts-goal
+fold-summaries-map-requires-clause-accepts g it =
     let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
-    ready-parts (λ part. part.now) _ it.max.result it.deref.result.now it.args.items.now
-      (omega only it.max.ensures.value)
-      (rw same it.partition-parts.ensures.value)
-      (λ part some short. record { lower = record {
-        ready = it.requires.accepts part some (omega only (short, it.max.ensures.value));
-      }; })
+    ready-parts (λ part. part.now) _ it.args.width it.deref.result.now it.args.items.now
+      it.requires.positive (rw same it.partition-parts.ensures.value)
+      (λ part some short. record { lower = record { ready = it.requires.accepts part some short; }; })
 
-pub fold-fold_chunks-returns-clause-ordered : needs.fold-fold_chunks-returns-clause-ordered-goal
-fold-fold_chunks-returns-clause-ordered g it =
+pub fold-summaries-returns : needs.fold-summaries-returns-goal
+fold-summaries-returns g it =
     let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
-    (it.deref.result.now, it.map-partials.result,
-      paired-post _ (λ part value. g.F-Fn.post it.args.summarize.now part value)
-        it.deref.result.now it.map-partials.result it.map-partials.ensures.value
-        (λ part value post. post.lower),
-      rw same (rw it.max.ensures.value at it.partition-parts.ensures.value),
-      it.combine.ensures.value)
+    (it.deref.result.now, rw same it.partition-parts.ensures.value,
+      paired-post _ (λ part value. g.F-Fn.post it.args.f.now part value)
+        it.deref.result.now it.map.result it.map.ensures.value (λ part value post. post.lower))
+
+pub fold-impl-Pool-map_chunks-returns : needs.fold-impl-Pool-map_chunks-returns-goal
+fold-impl-Pool-map_chunks-returns g it =
+    let made = it.summaries.ensures.value in (made.0, rw it.max.ensures.value at made.1, made.2)
+
+pub fold-impl-Pool-fold_chunks-returns-clause-ordered : needs.fold-impl-Pool-fold_chunks-returns-clause-ordered-goal
+fold-impl-Pool-fold_chunks-returns-clause-ordered g it =
+    let made = it.summaries.ensures.value in
+    (made.0, it.summaries.result, made.2, rw it.max.ensures.value at made.1, it.combine.ensures.value)
 
 -- Advancing by the actual length of the part also handles the final short
 -- range. The split writes the two new slices back in the same order.
@@ -245,14 +232,14 @@ chunks_mut-collect-returns g it =
     subst (Paired (λ slot answer. slot.1 ≡ Some answer) it.args.slots) (append-nil _)
       (it.loop-slot.invariant.done [] (rw none tt))
 
-pub chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed : needs.chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed-goal
-chunks_mut-map_chunks_mut-closure-1-Fn-call-f-allowed g it = λ does. inl (_, _, does)
+pub chunks_mut-impl-Pool-map_chunks_mut-closure-1-Fn-call-f-allowed : needs.chunks_mut-impl-Pool-map_chunks_mut-closure-1-Fn-call-f-allowed-goal
+chunks_mut-impl-Pool-map_chunks_mut-closure-1-Fn-call-f-allowed g it = λ does. inl (_, _, does)
 
-pub chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready : needs.chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready-goal
-chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready g it = λ place inside new.
+pub chunks_mut-impl-Pool-map_chunks_mut-each_chunk-requires-clause-is_ready : needs.chunks_mut-impl-Pool-map_chunks_mut-each_chunk-requires-clause-is_ready-goal
+chunks_mut-impl-Pool-map_chunks_mut-each_chunk-requires-clause-is_ready g it = λ place inside new.
     let slots = it.deref_mut.result.old in
     let same : slots ≡ it.split-slots.result = grind default_tactic in
-    let ready = pending (g.F-Fn.pre it.args.f.now) it.max.result 0 (length it.args.items.old)
+    let ready = pending (g.F-Fn.pre it.args.f) it.max.result 0 (length it.args.items.old)
       slots it.args.items.old it.borrow-split.new (rw same it.split-slots.ensures.value)
       (omega only it.max.ensures.value) omega
       (λ start part some short room. it.requires.accepts start part some
@@ -265,23 +252,23 @@ chunks_mut-map_chunks_mut-each_chunk-requires-clause-is_ready g it = λ place in
         rw equal ready.3;
     }; }
 
-pub chunks_mut-map_chunks_mut-collect-requires-clause-filled : needs.chunks_mut-map_chunks_mut-collect-requires-clause-filled-goal
-chunks_mut-map_chunks_mut-collect-requires-clause-filled g it =
+pub chunks_mut-impl-Pool-map_chunks_mut-collect-requires-clause-filled : needs.chunks_mut-impl-Pool-map_chunks_mut-collect-requires-clause-filled-goal
+chunks_mut-impl-Pool-map_chunks_mut-collect-requires-clause-filled g it =
     let slots = it.deref_mut.result in
     let before : slots.old ≡ it.split-slots.result = grind default_tactic in
     let after : it.borrow-deref_mut.new ≡ slots.new = grind default_tactic in
-    let post = g.F-Fn.post it.args.f.now in
+    let post = g.F-Fn.post it.args.f in
     let done = complete post it.max.result 0 slots.old slots.new it.args.items.old it.borrow-split.new
       (rw before it.split-slots.ensures.value) it.deref_mut.range-last_length
       (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
     rw after (filled post it.max.result 0 slots.new it.args.items.old it.borrow-split.new done)
 
-pub chunks_mut-map_chunks_mut-returns-clause-ordered : needs.chunks_mut-map_chunks_mut-returns-clause-ordered-goal
-chunks_mut-map_chunks_mut-returns-clause-ordered g it =
+pub chunks_mut-impl-Pool-map_chunks_mut-returns-clause-ordered : needs.chunks_mut-impl-Pool-map_chunks_mut-returns-clause-ordered-goal
+chunks_mut-impl-Pool-map_chunks_mut-returns-clause-ordered g it =
     let slots = it.deref_mut.result in
     let before : slots.old ≡ it.split-slots.result = grind default_tactic in
     let after : slots.new ≡ it.borrow-deref_mut.new = grind default_tactic in
-    let post = g.F-Fn.post it.args.f.now in
+    let post = g.F-Fn.post it.args.f in
     let done = complete post it.max.result 0 slots.old slots.new it.args.items.old it.borrow-split.new
       (rw before it.split-slots.ensures.value) it.deref_mut.range-last_length
       (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
@@ -289,9 +276,9 @@ chunks_mut-map_chunks_mut-returns-clause-ordered g it =
       (ordered post it.max.result 0 slots.new it.collect.result it.args.items.old it.borrow-split.new
         done (rw after it.collect.ensures.value)))
 
-pub batch-impl-Pool-try_join_all-loop-job-preserved : needs.batch-impl-Pool-try_join_all-loop-job-preserved-goal
-batch-impl-Pool-try_join_all-loop-job-preserved g it =
-    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
+pub batch-impl-Pool-join_all-loop-job-preserved : needs.batch-impl-Pool-join_all-loop-job-preserved-goal
+batch-impl-Pool-join_all-loop-job-preserved g it =
+    let queued = batch.queued g.F.Value g.U.Value in
     let job = it.in-Some.field-0 in
     let later = map queued it.borrow-next.new in
     let first : it.loop-job.job-iterator ≡ job ∷ it.borrow-next.new = grind default_tactic in
@@ -302,23 +289,23 @@ batch-impl-Pool-try_join_all-loop-job-preserved g it =
         ∙ it.loop-job.invariant.waiting;
     }
 
-pub batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready :
-    needs.batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready-goal
-batch-impl-Pool-try_join_all-each_chunk-requires-clause-is_ready g it = λ place inside new.
-    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
+pub batch-impl-Pool-join_all-each_chunk-requires-clause-is_ready :
+    needs.batch-impl-Pool-join_all-each_chunk-requires-clause-is_ready-goal
+batch-impl-Pool-join_all-each_chunk-requires-clause-is_ready g it = λ place inside new.
+    let queued = batch.queued g.F.Value g.U.Value in
     let before : it.deref_mut.result.old ≡ it.loop-job.slots = grind default_tactic in
     let none : it.loop-job.job-iterator ≡ [] = grind default_tactic in
     let same = before ∙ sym (append-nil _) ∙ ap (λ jobs. it.loop-job.slots ++ map queued jobs) (sym none)
       ∙ it.loop-job.invariant.waiting in
-    let ready = batch.ready (Result g.U.Value g.E.Value) (λ job. g.F-FnOnce.pre job tt)
+    let ready = batch.ready g.U.Value (λ job. g.F-FnOnce.pre job tt)
       it.args.jobs it.requires.accepts place (rw (sym same) inside) in
     let one = ap (chunk 1 place) same ∙ ready.1 in
     record { lower = record { one = ap length one; ready = (ready.0, one, ready.2); }; }
 
-pub batch-impl-Pool-try_join_all-loop-slot-init : needs.batch-impl-Pool-try_join_all-loop-slot-init-goal
-batch-impl-Pool-try_join_all-loop-slot-init g it =
-    let queued = batch.queued g.F.Value (Result g.U.Value g.E.Value) in
-    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+pub batch-impl-Pool-join_all-loop-slot-init : needs.batch-impl-Pool-join_all-loop-slot-init-goal
+batch-impl-Pool-join_all-loop-slot-init g it =
+    let queued = batch.queued g.F.Value g.U.Value in
+    let post : g.F.Value → g.U.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
     let before : it.deref_mut.result.old ≡ it.loop-job.slots = grind default_tactic in
     let none : it.loop-job.job-iterator ≡ [] = grind default_tactic in
     let same = before ∙ sym (append-nil _) ∙ ap (λ jobs. it.loop-job.slots ++ map queued jobs) (sym none)
@@ -327,55 +314,49 @@ batch-impl-Pool-try_join_all-loop-slot-init g it =
     let complete = batch.finished post it.args.jobs it.deref_mut.result.new
       (it.deref_mut.range-last_length ∙ ap length same) λ place inside job at.
         (it.each_chunk.ensures.value place (rw same inside)).lower job (ap (chunk 1 place) same ∙ at) in
-    let empty : it.with_capacity-values.result ≡ [] = grind default_tactic in
+    let empty : it.with_capacity-answers.result ≡ [] = grind default_tactic in
     record {
       more = complete.0;
       left = after ∙ complete.1;
-      all = rw empty complete.2;
+      all = subst (Paired post it.args.jobs) (sym (ap (λ xs. xs ++ complete.0) empty)) complete.2;
     }
 
-pub batch-impl-Pool-try_join_all-loop-slot-preserved : needs.batch-impl-Pool-try_join_all-loop-slot-preserved-goal
-batch-impl-Pool-try_join_all-loop-slot-preserved g it =
-    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+pub batch-impl-Pool-join_all-loop-slot-preserved : needs.batch-impl-Pool-join_all-loop-slot-preserved-goal
+batch-impl-Pool-join_all-loop-slot-preserved g it =
+    let post : g.F.Value → g.U.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
     let at = it.loop-slot.invariant in
-    let values = it.loop-slot.values in
-    let value = it.in-Ok.field-0 in
     let first : it.loop-slot.slot-iterator ≡ it.in-Some-next.field-0 ∷ it.borrow-next-2.new = grind default_tactic in
-    let next = batch.consume it.loop-slot.slot-iterator it.borrow-next-2.new it.in-Some-next.field-0
-      (Ok value) at.more at.left first (grind default_tactic) in
+    let next = batch.consume it.loop-slot.slot-iterator it.borrow-next-2.new it.in-Some-next.field-0 it.unwrap.result
+      at.more at.left first it.unwrap.ensures.value in
     record {
       more = next.0;
       left = next.1;
       all = subst (Paired post it.args.jobs)
-        (ap (λ tail. map Ok values ++ tail) next.2
-          ∙ sym (ap (λ xs. map Ok xs ++ next.0) it.push-in-Ok.ensures.value ∙ push-ok values value next.0))
-        at.all;
+        (ap (λ xs. it.loop-slot.answers ++ xs) next.2
+          ∙ sym (ap (λ xs. xs ++ next.0) it.push-2.ensures.value
+            ∙ append_assoc it.loop-slot.answers [ it.unwrap.result ] next.0)) at.all;
     }
 
-pub batch-impl-Pool-try_join_all-returns-clause-success :
-    needs.batch-impl-Pool-try_join_all-returns-clause-success-goal
+pub batch-impl-Pool-join_all-returns : needs.batch-impl-Pool-join_all-returns-goal
+batch-impl-Pool-join_all-returns g it =
+    let post : g.F.Value → g.U.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
+    let none : it.loop-slot.slot-iterator ≡ [] = grind default_tactic in
+    let last = batch.empty g.F.Value it.loop-slot.invariant.more (sym none ∙ it.loop-slot.invariant.left) in
+    subst (Paired post it.args.jobs)
+      (ap (λ xs. it.loop-slot.answers ++ xs) last ∙ append-nil it.loop-slot.answers) it.loop-slot.invariant.all
+
+pub batch-impl-Pool-try_join_all-returns-clause-success : needs.batch-impl-Pool-try_join_all-returns-clause-success-goal
 batch-impl-Pool-try_join_all-returns-clause-success g it = λ values returned.
     let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
-    let at = it.loop-slot.invariant in
-    let none : it.loop-slot.slot-iterator ≡ [] = grind default_tactic in
-    let same : it.loop-slot.values ≡ values = cc only returned in
-    all-ok post it.args.jobs values (subst (Paired post it.args.jobs)
-      (ap (λ tail. map Ok it.loop-slot.values ++ tail) (batch.empty g.F.Value at.more (sym none ∙ at.left))
-        ∙ append-nil _ ∙ ap (map Ok) same) at.all)
+    all-ok post it.args.jobs values
+      (subst (Paired post it.args.jobs) (it.all_or_first.ensures.success values returned) it.join_all.ensures.value)
 
-pub batch-impl-Pool-try_join_all-returns-in-Err-clause-failure :
-    needs.batch-impl-Pool-try_join_all-returns-in-Err-clause-failure-goal
-batch-impl-Pool-try_join_all-returns-in-Err-clause-failure g it = λ bad failed.
+pub batch-impl-Pool-try_join_all-returns-clause-failure : needs.batch-impl-Pool-try_join_all-returns-clause-failure-goal
+batch-impl-Pool-try_join_all-returns-clause-failure g it = λ bad returned.
+    let found = it.all_or_first.ensures.failure bad returned in
     let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job out. g.F-FnOnce.post job tt out in
-    let at = it.loop-slot.invariant in
-    let values = it.loop-slot.values in
-    let first : it.loop-slot.slot-iterator ≡ it.in-Some-next.field-0 ∷ it.borrow-next-2.new = grind default_tactic in
-    let next = batch.consume it.loop-slot.slot-iterator it.borrow-next-2.new it.in-Some-next.field-0
-      (Err bad.1) at.more at.left first (grind default_tactic) in
-    (values, next.0, grind default_tactic,
-      subst (Paired post it.args.jobs) (ap (λ tail. map Ok values ++ tail) next.2) at.all)
+    (found.0, found.1, found.2, subst (Paired post it.args.jobs) found.3 it.join_all.ensures.value)
 
--- Appending the returned range preserves coverage by any plan of the tail.
 pub weighted-impl-Pool-weighted_chunks-loop-slots-preserved :
     needs.weighted-impl-Pool-weighted_chunks-loop-slots-preserved-goal
 weighted-impl-Pool-weighted_chunks-loop-slots-preserved it =

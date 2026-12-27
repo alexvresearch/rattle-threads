@@ -49,17 +49,18 @@ impl Pool {
               (max width 1) 0 result items.old items.new
         }
     {
+        let f = &f;
         let mut slots = split::<T, U>(items, width.max(1));
         threads_pieces::each_chunk(self.threads, &mut slots, 1, &|_: usize, cell: &mut [Slot<'_, T, U>]|
             requires one { length cell.old ≡ 1 }
             requires filled { (task : _) × (unused : _) × (cell.old ≡ (Some task, unused) ∷ []) }
             requires ready {
                 (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
-                → (new : _) → F-Fn.pre f (task.0, record { old = task.1.old; new = new })
+                → (new : _) → F-Fn.pre f.now (task.0, record { old = task.1.old; new = new })
             }
             ensures {
                 (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
-                → (answer : _) × (cell.new ≡ (None, Some answer) ∷ []) × F-Fn.post f task answer
+                → (answer : _) × (cell.new ≡ (None, Some answer) ∷ []) × F-Fn.post f.now task answer
             }
             panics_only_if {
                 ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)

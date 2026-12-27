@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use Chunks, Fold, Partition, Weighted, cost, progress, suffix, threshold
+from Rattle.threads.specs use Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -9,21 +9,9 @@ from std.List use List, map, ◌++◌
 from std.Path use ◌≡◌
 
 -- The unconsumed answers still follow a prefix of successes in input order.
-abbrev pub fallible-try_map : (generics : _) → goal.fallible-try_map-given {0} generics
-fallible-try_map generics = record {
-  loop-answer = λ now. record {
-    all : Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out)
-        now.args.items.now (map Ok now.values ++ now.answer-iterator);
-  };
-}
-
--- Prepending the borrowed prefix to a partition of the remainder covers the input.
-abbrev pub fold-partition : (generics : _) → goal.fold-partition-given {0} generics
-fold-partition generics = record {
-  loop-rest = λ now. record {
-    done : (tail : _) → Partition (λ part. part.now) now.width tail now.rest.now
-      → Partition (λ part. part.now) now.width (now.parts ++ tail) now.args.items.now;
-  };
+abbrev pub fallible-all_or_first : (generics : _) → goal.fallible-all_or_first-given {0} generics
+fallible-all_or_first generics = record {
+  loop-answer = λ now. record { all : map Ok now.values ++ now.answer-iterator ≡ now.args.answers; };
 }
 
 -- Any fold of the remaining summaries completes the original left fold.
@@ -60,17 +48,17 @@ chunks_mut-collect generics = record {
 
 -- Queue each one-shot job in order. After the scheduler returns, the
 -- unconsumed slots carry all answers following the successful prefix.
-abbrev pub batch-impl-Pool-try_join_all : (g : _) → goal.batch-impl-Pool-try_join_all-given {0} g
-batch-impl-Pool-try_join_all g = record {
+abbrev pub batch-impl-Pool-join_all : (g : _) → goal.batch-impl-Pool-join_all-given {0} g
+batch-impl-Pool-join_all g = record {
   loop-job = λ now. record {
     waiting : now.slots ++ map (λ job. (Some job, None)) now.job-iterator
       ≡ map (λ job. (Some job, None)) now.args.jobs;
   };
   loop-slot = λ now. record {
-    more : List (Result g.U.Value g.E.Value);
+    more : List g.U.Value;
     left : now.slot-iterator ≡ map (λ out. (None, Some out)) more;
     all : Paired (λ job out. g.F-FnOnce.post job tt out)
-        now.args.jobs (map Ok now.values ++ more);
+        now.args.jobs (now.answers ++ more);
   };
 }
 

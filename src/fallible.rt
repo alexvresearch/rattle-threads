@@ -44,9 +44,7 @@ impl Pool {
             (Ok(a), Ok(b)) => Ok((a, b)),
         }
     }
-}
 
-impl Pool {
     /// Run `f` on every item. Return all values in order or the first error
     /// in item order together with its zero-based index.
     #[never_panics]

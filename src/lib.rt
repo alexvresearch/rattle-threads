@@ -35,6 +35,7 @@ impl Pool {
     /// One thread for each processor that this one may run on, or one if the
     /// system doesn't say. A container's processor quota isn't counted.
     #[never_panics]
+    #[unconfined]
     pub fn available() -> Self {
         match std::thread::available_parallelism() {
             Ok(count) => Self::new(count.get()),
@@ -56,7 +57,7 @@ impl Pool {
     /// always add up to `threads`.
     #[partial]
     #[never_panics]
-    pub fn together<F: Drop + Fn<0>() + Sync>(&self, work: F)
+    pub fn together<F: Drop + Fn() + Sync>(&self, work: F)
         requires accepts { F-Fn.pre work tt }
         requires never_panics { (call : _) (it : _) → F-Fn.call-allows call it tt panic → ⊥ }
         requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
