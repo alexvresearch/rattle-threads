@@ -1,5 +1,7 @@
 # Benchmarks
 
+[Before and after the latest change to the vibration scan](workload-optimization.md)
+
 See [four-channel vibration monitoring](workload.md) for a full batch comparison with Rust scoped threads.
 
 Lower is better. "New threads" uses `std::thread::scope` with one even part per thread.

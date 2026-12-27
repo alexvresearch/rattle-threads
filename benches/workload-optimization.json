@@ -1,0 +1,182 @@
+{
+  "workload": {
+    "peer": "Rust std::thread::scope",
+    "version": "rustc 1.100.1",
+    "options": "--edition=2024 -O, three reusable workers plus caller",
+    "sensors": 4,
+    "samples_per_sensor": 4194304,
+    "window_samples": 4096
+  },
+  "check": {
+    "windows": 4096,
+    "exact_integers": 16384
+  },
+  "samples": [
+    {
+      "order": [
+        "before",
+        "after",
+        "matched_rust",
+        "peer"
+      ],
+      "elapsed_ns": {
+        "before": 9339040,
+        "after": 2382145,
+        "matched_rust": 2741434,
+        "peer": 2842974
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "after",
+        "matched_rust",
+        "peer",
+        "before"
+      ],
+      "elapsed_ns": {
+        "after": 1993690,
+        "matched_rust": 2727559,
+        "peer": 2863641,
+        "before": 9494373
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "matched_rust",
+        "peer",
+        "before",
+        "after"
+      ],
+      "elapsed_ns": {
+        "matched_rust": 2754059,
+        "peer": 2850474,
+        "before": 9530080,
+        "after": 1983815
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "peer",
+        "before",
+        "after",
+        "matched_rust"
+      ],
+      "elapsed_ns": {
+        "peer": 2875391,
+        "before": 9293999,
+        "after": 1985857,
+        "matched_rust": 2774766
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "peer",
+        "matched_rust",
+        "after",
+        "before"
+      ],
+      "elapsed_ns": {
+        "peer": 2901849,
+        "matched_rust": 2812975,
+        "after": 1968191,
+        "before": 9652038
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "before",
+        "peer",
+        "matched_rust",
+        "after"
+      ],
+      "elapsed_ns": {
+        "before": 9222416,
+        "peer": 2992348,
+        "matched_rust": 2760766,
+        "after": 1989357
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    },
+    {
+      "order": [
+        "after",
+        "before",
+        "peer",
+        "matched_rust"
+      ],
+      "elapsed_ns": {
+        "after": 2002398,
+        "before": 9340250,
+        "peer": 2860849,
+        "matched_rust": 2942474
+      },
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      },
+      "output_sha256": "cbcec2f7b7c91e4d1ac4240969a2b4eead3577455e2b1d631b9b83556b7ea20c"
+    }
+  ],
+  "summary_ns": {
+    "before": {
+      "min": 9222416,
+      "median": 9340250,
+      "max": 9652038
+    },
+    "after": {
+      "min": 1968191,
+      "median": 1989357,
+      "max": 2382145
+    },
+    "matched_rust": {
+      "min": 2727559,
+      "median": 2760766,
+      "max": 2942474
+    },
+    "peer": {
+      "min": 2842974,
+      "median": 2863641,
+      "max": 2992348
+    }
+  },
+  "python": "3.12.16",
+  "platform": "Linux-6.8.0-117-generic-x86_64-with-glibc2.41",
+  "binary_sha256": {
+    "before": "429e6a00069e8bcfe1c518eb93de0c856eb7879619093cc22fbb253722a727fd",
+    "after": "4c71fcc7d888ed3101f1906d85cbfee27539757b56fcb9949078f08fd1b18a18",
+    "matched_rust": "a64d09f17c56e7cdbee5ab7cc339b6d9608d205d98460253e5abe0dd9617e978",
+    "peer": "745cbe32e9a680bbf22870619035aa6bc008d4954f1661180ff1d20fc3471a90"
+  },
+  "base_commit": "f7ba2e8fb0832342996721b7f920e5c91eca30d8",
+  "toolchain": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+  "driver_sha256": "e2eb24bff319c7c752ab562edac4201dce47f50e3c4bba16f705ca81d5b739e5"
+}

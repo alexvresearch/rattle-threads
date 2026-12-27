@@ -21,18 +21,23 @@ fn analyze(data: &[i16]) -> Vec<(i64, i64, i64, usize)> {
     for window in data.chunks(4096) {
         let mut sum = 0i64;
         let mut energy = 0i64;
-        let mut peak = 0i64;
-        let mut crossings = 0usize;
-        let mut negative = window[0] < 0;
+        // Magnitude reaches 32768 even for i16::MIN. A window has at most
+        // 4095 transitions, and its first sample compares with itself.
+        let mut peak = 0u16;
+        let mut crossings = 0u16;
+        let mut previous = window[0];
         for sample in window {
-            let x = *sample as i64;
-            sum += x;
-            energy += x * x;
-            peak = peak.max(x.abs());
-            if negative != (x < 0) { crossings += 1; }
-            negative = x < 0;
+            // One square fits in i32 (at most 2^30). The absolute sum and
+            // energy are bounded by 2^27 and 2^42 respectively.
+            let x = *sample as i32;
+            sum += x as i64;
+            energy += (x * x) as i64;
+            peak = peak.max(sample.unsigned_abs());
+            // The high bit differs exactly when the sign changes.
+            crossings += ((previous ^ *sample) as u16) >> 15;
+            previous = *sample;
         }
-        result.push((sum, energy, peak, crossings));
+        result.push((sum, energy, peak as i64, crossings as usize));
     }
     result
 }

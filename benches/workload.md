@@ -1,5 +1,8 @@
 # Vibration monitoring on four channels
 
+[Updated measurements and replay instructions](workload-optimization.md) cover the current code.
+The measurements below describe the [earlier implementation](https://github.com/alexvresearch/rattle-threads/tree/f7ba2e8fb0832342996721b7f920e5c91eca30d8).
+
 A monitoring service needs a compact report from four accelerometer recordings.
 Each channel contains 4,194,304 signed 16-bit samples. The deterministic signal
 combines a triangle wave, seeded noise and short impacts. It models periodic
