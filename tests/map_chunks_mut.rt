@@ -1,10 +1,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use threads::{Pool, map_chunks_mut};
+use threads::Pool;
 
 fn offsets(threads: usize, width: usize, len: usize) {
     let mut values = [99usize, 2, 4, 6, 8, 10, 77];
     let calls = AtomicUsize::new(0);
-    let reports = map_chunks_mut(threads, &mut values[1..1 + len], width, &|start: usize, part: &mut [usize]| {
+    let reports = Pool::new(threads).map_chunks_mut(&mut values[1..1 + len], width, |start: usize, part: &mut [usize]| {
         calls.fetch_add(1, Relaxed);
         let sum = part.iter().sum::<usize>();
         for value in part {
@@ -42,7 +42,7 @@ fn owned(threads: usize) {
     let drops = [AtomicUsize::new(0), AtomicUsize::new(0), AtomicUsize::new(0)];
     let mut values = [vec![1usize], vec![2], vec![3], vec![4], vec![5]];
     {
-        let results = map_chunks_mut(threads, &mut values, 2, &|start: usize, part: &mut [Vec<usize>]| {
+        let results = Pool::new(threads).map_chunks_mut(&mut values, 2, |start: usize, part: &mut [Vec<usize>]| {
             let first = part[0].pop().unwrap();
             (first, Tracked(&drops[start / 2]))
         });
@@ -61,8 +61,8 @@ fn owned(threads: usize) {
 fn nested(threads: usize) {
     let pool = Pool::new(threads);
     let mut values = [9usize, 9, 9, 9, 9, 9, 9];
-    let groups = map_chunks_mut(threads, &mut values, 3, &|start: usize, group: &mut [usize]| {
-        map_chunks_mut(pool.threads(), group, 1, &|offset: usize, part: &mut [usize]| {
+    let groups = Pool::new(threads).map_chunks_mut(&mut values, 3, |start: usize, group: &mut [usize]| {
+        pool.map_chunks_mut(group, 1, |offset: usize, part: &mut [usize]| {
             part[0] = start + offset;
             part[0]
         })

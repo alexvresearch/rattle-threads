@@ -1,5 +1,5 @@
 // How many consecutive health checks failed, even across chunk boundaries?
-use threads::fold_chunks;
+use threads::Pool;
 
 #[derive(Drop)]
 struct Outage {
@@ -39,7 +39,7 @@ fn merge(left: Outage, right: Outage) -> Outage {
 
 fn main() {
     let failed = [false, true, true, true, true, true, true, false, true, true];
-    let result = fold_chunks(4, &failed, 3, summarize(&[]), &summarize, &merge);
+    let result = Pool::new(4).fold_chunks(&failed, 3, summarize(&[]), summarize, merge);
     assert_eq!(result.longest, 6);
     println!("longest outage {} checks", result.longest);
 }

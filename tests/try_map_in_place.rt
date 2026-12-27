@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use threads::{Pool, try_map, try_map_in_place};
+use threads::Pool;
 
 // Neither the original nor its proposed replacement implements Clone.
 struct Tracked<'a>(usize, &'a AtomicUsize);
@@ -16,7 +16,7 @@ fn cleanup(threads: usize, first: usize) {
     let calls: Vec<_> = (0..5).map(|_| AtomicUsize::new(0)).collect();
     {
         let mut items: Vec<_> = (0..5).map(|i| Tracked(i, &originals[i])).collect();
-        let answer = try_map_in_place(threads, &mut items, &|item: &Tracked<'_>| {
+        let answer = Pool::new(threads).try_map_in_place(&mut items, |item: &Tracked<'_>| {
             let i = item.0;
             calls[i].fetch_add(1, Relaxed);
             let proposed = Tracked(i + 10, &proposals[i]);
@@ -51,26 +51,26 @@ fn halve(n: &usize) -> Result<usize, usize> {
 
 fn nested(pool: &Pool) {
     let mut rows = vec![vec![8usize, 2], vec![4, 7, 3], vec![5]];
-    let halve_row = |row: &Vec<usize>| try_map(pool.threads(), row, &halve);
-    let failed = try_map_in_place(pool.threads(), &mut rows, &halve_row);
+    let halve_row = |row: &Vec<usize>| pool.try_map(row, halve);
+    let failed = pool.try_map_in_place(&mut rows, halve_row);
     assert_eq!(failed, Err((1, (1, 7))));
     assert_eq!(rows, vec![vec![8, 2], vec![4, 7, 3], vec![5]]);
 
     rows[1] = vec![4, 6, 10];
     rows[2] = vec![12];
-    assert_eq!(try_map_in_place(pool.threads(), &mut rows, &halve_row), Ok(()));
+    assert_eq!(pool.try_map_in_place(&mut rows, halve_row), Ok(()));
     assert_eq!(rows, vec![vec![4, 1], vec![2, 3, 5], vec![6]]);
 }
 
 fn main() {
     for threads in [0usize, 1, 2, 4, 8] {
         let mut items = vec![8usize, 7, 4, 3, 2];
-        assert_eq!(try_map_in_place(threads, &mut items, &halve), Err((1, 7)));
+        assert_eq!(Pool::new(threads).try_map_in_place(&mut items, halve), Err((1, 7)));
         assert_eq!(items, vec![8, 7, 4, 3, 2]);
 
         let mut empty = Vec::new();
         let calls = AtomicUsize::new(0);
-        let answer = try_map_in_place(threads, &mut empty, &|n: &usize| {
+        let answer = Pool::new(threads).try_map_in_place(&mut empty, |n: &usize| {
             calls.fetch_add(1, Relaxed);
             halve(n)
         });

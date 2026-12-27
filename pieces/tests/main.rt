@@ -1,4 +1,4 @@
-use threads::{each_chunk, map};
+use threads::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn main() {
@@ -9,7 +9,7 @@ fn main() {
             // Each part gets its own number, one call, and the last one may be short.
             let calls = AtomicUsize::new(0);
             let mut cells = input.clone();
-            each_chunk(1 + count % 9, &mut cells, width, &|index: usize, part: &mut [usize]| {
+            Pool::new(1 + count % 9).each_chunk(&mut cells, width, |index: usize, part: &mut [usize]| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 assert!(part.len() == width || index == count / width);
                 for cell in part { *cell = *cell * 10 + index; }
@@ -21,7 +21,7 @@ fn main() {
         let right: Vec<String> = input.iter().map(|x| format!("{x}")).collect();
         for threads in [0usize, 1, 2, 3, 5, 8, 64] {
             let calls = AtomicUsize::new(0);
-            let found = map(threads, &input, &|x: &usize| {
+            let found = Pool::new(threads).map(&input, |x: &usize| {
                 calls.fetch_add(1, Ordering::Relaxed);
                 format!("{x}")
             });

@@ -1,0 +1,17 @@
+use threads::Pool;
+
+/// Prices an order, line by line.
+fn main() {
+    let pool = Pool::available();
+    let cents = [250u64, 1999, 40, 725];
+    let counts = [4u64, 1, 25, 2];
+
+    let lines = pool.map_range(0..cents.len(), |i| cents[i] * counts[i]);
+    let total = pool.map_reduce(&lines, |line| *line, |a, b| a + b);
+    println!("lines {lines:?}");
+    println!("total {total:?}");
+
+    let mut rounded = lines;
+    pool.each_mut(&mut rounded, |line| *line = *line / 100 * 100);
+    println!("rounded {rounded:?}");
+}

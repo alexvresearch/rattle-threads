@@ -1,0 +1,15 @@
+use threads::Pool;
+
+/// Reads a page once, with three jobs of different kinds at the same time.
+fn main() {
+    let page = String::from("salt tin rope tin salt tin");
+    let pool = Pool::new(4);
+    let (words, longest, tins) = pool.scope(|scope| {
+        let words = scope.spawn(|| page.split(' ').count());
+        let longest = scope.spawn(|| page.split(' ').map(|word| word.len()).max());
+        let tins = scope.spawn(|| page.replace("tin", "TIN"));
+        (words.join(), longest.join(), tins.join())
+    });
+    println!("{words} words, longest {longest:?}");
+    println!("{tins}");
+}

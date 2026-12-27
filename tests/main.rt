@@ -19,7 +19,7 @@ fn main() {
         assert_eq!(pair, ("ok", true));
         assert_eq!((left, right), (2, 2));
         let hits = AtomicUsize::new(0);
-        let results = threads::map(pool.threads(), &[0usize, 4, 33, 128, 271], &|n: &usize| {
+        let results = pool.map(&[0usize, 4, 33, 128, 271], |n: &usize| {
             hits.fetch_add(1, Ordering::Relaxed);
             tree(&pool, &xs[..*n])
         });

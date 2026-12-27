@@ -1,9 +1,9 @@
-use threads::try_map;
+use threads::Pool;
 
 fn main() {
     let balances = [900usize, 200, 150, 700];
     for fee in [100usize, 500] {
-        let charged = try_map(4, &balances, &|balance: &usize| {
+        let charged = Pool::new(4).try_map(&balances, |balance: &usize| {
             if *balance >= fee { Ok(*balance - fee) } else { Err(fee - *balance) }
         });
         match charged {

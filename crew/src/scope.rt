@@ -1,6 +1,6 @@
 //! Jobs that borrow, on threads that wait between calls.
 
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from std.Path use ◌≡◌ };
 
 use std::cell::{HasKey, Seen};
@@ -226,14 +226,20 @@ impl<A: HasKey + Drop> Model for Handle<A> {
     ghost Handle = { λ job. job.state.first };
 }
 
-impl<A: HasKey + Drop> Handle<A> {
-    /// Whether `join` would return at once.
-    pub fn is_finished(&self) -> bool {
-        self.0.is_done.load(Acquire)
-    }
-}
-
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
+    /// The job's result if it is there, or the handle again. This never waits for the job.
+    pub fn try_join(self) -> Result<T, Self>
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures done { (it : _) → result ≡ Ok it → F-FnOnce.post self.job.1 tt it }
+        ensures still { (handle : _) → result ≡ Err handle → handle.job.1 ≡ self.job.1 }
+    {
+        match self.0.take() {
+            Some(result) => Ok(result),
+            None => Err(self),
+        }
+    }
+
     /// The job's result. If no thread has begun it, it runs here.
     pub fn join(self) -> T
         requires accepts { F-FnOnce.pre self.job.1 tt }

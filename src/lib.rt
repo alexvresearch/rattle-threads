@@ -38,7 +38,9 @@ impl Pool {
     #[partial]
     #[never_panics]
     #[unconfined]
-    pub fn available() -> Self {
+    pub fn available() -> Self
+        ensures some { 0 < result.threads }
+    {
         match std::thread::available_parallelism() {
             Ok(count) => Self::new(count.get()),
             Err(_) => Self::new(1),

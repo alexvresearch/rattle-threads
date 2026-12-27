@@ -1,0 +1,58 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Counted<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Counted<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 3, 8] {
+        let pool = Pool::new(budget);
+        for len in [0usize, 1, 2, 3, 7, 8, 9, 63, 64, 65, 1000, 10_007] {
+            let items: Vec<usize> = (0..len).map(|i| i * 7919 % 10_009).collect();
+
+            let doubled = pool.map(&items, |x| x * 2);
+            assert_eq!(doubled.len(), len);
+            for i in 0..len { assert_eq!(doubled[i], items[i] * 2); }
+
+            let offsets = pool.map_range(5..5 + len, |i| i * 3);
+            assert_eq!(offsets.len(), len);
+            for i in 0..len { assert_eq!(offsets[i], (i + 5) * 3); }
+
+            // Each value moves into one call, and is dropped once.
+            let drops = AtomicUsize::new(0);
+            let values: Vec<Counted> = items.iter().map(|x| Counted(*x, &drops)).collect();
+            let taken = pool.map_owned(values, |value| value.0 + 1);
+            assert_eq!(drops.load(Relaxed), len);
+            assert_eq!(taken.len(), len);
+            for i in 0..len { assert_eq!(taken[i], items[i] + 1); }
+
+            let mut changed = items.clone();
+            pool.each_mut(&mut changed, |x| *x += 1);
+            assert_eq!(changed, taken);
+
+            let sum = AtomicUsize::new(0);
+            pool.each(&items, |x| { sum.fetch_add(*x, Relaxed); });
+            assert_eq!(sum.load(Relaxed), items.iter().sum::<usize>());
+
+            let calls: Vec<AtomicUsize> = (0..len).map(|_| AtomicUsize::new(0)).collect();
+            pool.each_index(0..len, |i| { calls[i].fetch_add(1, Relaxed); });
+            for call in &calls { assert_eq!(call.load(Relaxed), 1); }
+
+            // Joining text depends on the order, but not on the grouping.
+            let joined = pool.map_reduce(&items, |x| x.to_string(), |a, b| a + "," + &b);
+            let expected: Vec<String> = items.iter().map(|x| x.to_string()).collect();
+            assert_eq!(joined, if len == 0 { None } else { Some(expected.join(",")) });
+
+            let lengths = pool.map_chunks(&items, 7, |part| part.len());
+            assert_eq!(lengths.len(), len.div_ceil(7));
+            assert_eq!(lengths.iter().sum::<usize>(), len);
+        }
+        assert_eq!(pool.map_range(9..3, |i| i), Vec::<usize>::new());
+    }
+    println!("loops ok");
+}

@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::Barrier;
 use std::thread;
-use threads::{Pool, map};
+use threads::Pool;
 
 struct Row<'a>(Vec<usize>, &'a AtomicUsize);
 
@@ -23,7 +23,7 @@ fn batch(pool: &Pool, phase: &Barrier, tag: usize, first: usize) {
         let columns = &columns;
         jobs.push(move || {
             *count += 1;
-            let values = map(pool.threads(), columns, &|col: &[usize; 2]| {
+            let values = pool.map(columns, |col: &[usize; 2]| {
                 tag * col[0] + i * col[1]
             });
             let row = Row(values, counter);
@@ -43,7 +43,7 @@ fn batch(pool: &Pool, phase: &Barrier, tag: usize, first: usize) {
     // Keep every caller's answer live until all four retries finish.
     phase.wait();
     let indices = [0usize, 1, 2, 3, 4];
-    let retry = map(pool.threads(), &indices, &|i: &usize| {
+    let retry = pool.map(&indices, |i: &usize| {
         let mut row = Vec::new();
         for col in &columns {
             row.push(tag * col[0] + *i * col[1]);

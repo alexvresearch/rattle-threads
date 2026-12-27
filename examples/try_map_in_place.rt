@@ -1,11 +1,11 @@
-use threads::try_map_in_place;
+use threads::Pool;
 
 fn main() {
     // All orders must use the same carton size. Retry with smaller cartons
     // using the original quantities if any order would leave a partial carton.
     let mut orders = vec![24usize, 20, 10, 36];
     for size in [6usize, 2] {
-        let packed = try_map_in_place(4, &mut orders, &|units: &usize| {
+        let packed = Pool::new(4).try_map_in_place(&mut orders, |units: &usize| {
             let leftover = *units % size;
             if leftover == 0 { Ok(*units / size) } else { Err(leftover) }
         });

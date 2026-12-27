@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use threads::{Pool, try_map};
+use threads::Pool;
 
 // Detect missing or duplicate drops even when a callback returns an error.
 struct Tracked<'a>(&'a AtomicUsize);
@@ -15,7 +15,7 @@ fn cleanup(budget: usize, first: usize) {
     let calls: Vec<_> = (0..items.len()).map(|_| AtomicUsize::new(0)).collect();
     let drops: Vec<_> = (0..items.len()).map(|_| AtomicUsize::new(0)).collect();
     {
-        let answer = try_map(budget, &items, &|i: &usize| {
+        let answer = Pool::new(budget).try_map(&items, |i: &usize| {
             calls[*i].fetch_add(1, Relaxed);
             let owned = Tracked(&drops[*i]);
             if *i == first || *i == first + 2 { Err(owned) } else { Ok(owned) }
@@ -41,13 +41,13 @@ fn main() {
     for budget in [0usize, 1, 2, 4, 8] {
         let items = [8usize, 7, 4, 3, 2];
         let calls = AtomicUsize::new(0);
-        let result = try_map(budget, &items, &|n: &usize| {
+        let result = Pool::new(budget).try_map(&items, |n: &usize| {
             calls.fetch_add(1, Relaxed);
             halve(n)
         });
         assert_eq!(result, Err((1, 7)));
         assert_eq!(calls.load(Relaxed), items.len());
-        let empty = try_map(budget, &items[..0], &|n: &usize| {
+        let empty = Pool::new(budget).try_map(&items[..0], |n: &usize| {
             calls.fetch_add(1, Relaxed);
             halve(n)
         });
@@ -59,17 +59,17 @@ fn main() {
 
         let pool = Pool::new(budget);
         let rows = [[2usize, 8, 4], [6, 7, 1], [5, 2, 4]];
-        let nested = try_map(budget, &rows, &|row: &[usize; 3]| {
-            try_map(pool.threads(), row, &halve)
+        let nested = Pool::new(budget).try_map(&rows, |row: &[usize; 3]| {
+            pool.try_map(row, halve)
         });
         assert_eq!(nested, Err((1, (1, 7))));
 
         let inputs = [8usize, 2, 2, 6];
-        let retained = try_map(budget, &inputs, &halve);
+        let retained = Pool::new(budget).try_map(&inputs, halve);
         for _ in 0..8 {
             let (bad, good) = pool.join(
-                || try_map(budget, &items, &halve),
-                || try_map(budget, &inputs, &halve),
+                || Pool::new(budget).try_map(&items, halve),
+                || Pool::new(budget).try_map(&inputs, halve),
             );
             assert_eq!(bad, Err((1, 7)));
             assert_eq!(good, Ok(vec![4, 1, 1, 3]));

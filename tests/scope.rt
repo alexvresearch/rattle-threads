@@ -1,0 +1,85 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::thread;
+use std::time::Duration;
+use threads::Pool;
+
+fn main() {
+    let text = String::from("shared workers");
+    for budget in [0usize, 1, 2, 4, 9] {
+        let pool = Pool::new(budget);
+
+        // Jobs of different kinds, joined in another order than they began.
+        let mut counts = [0usize; 3];
+        let [first, second, _] = &mut counts;
+        let (length, upper) = pool.scope(|scope| {
+            let length = scope.spawn(|| text.len());
+            let upper = scope.spawn(|| text.to_uppercase());
+            scope.spawn(move || *first += 1);
+            scope.spawn(move || *second += 2);
+            let upper = upper.join();
+            (length.join(), upper)
+        });
+        assert_eq!(length, 14);
+        assert_eq!(upper, "SHARED WORKERS");
+        assert_eq!(counts, [1, 2, 0]);
+
+        // Jobs that nobody joins still run once.
+        let calls = AtomicUsize::new(0);
+        pool.scope(|scope| {
+            for _ in 0..2000usize { scope.spawn(|| { calls.fetch_add(1, Relaxed); }); }
+        });
+        assert_eq!(calls.load(Relaxed), 2000);
+
+        // A handle can be joined after its scope.
+        let late = pool.scope(|scope| scope.spawn(|| vec![1usize, 2, 3]));
+        assert_eq!(late.join(), vec![1usize, 2, 3]);
+
+        // Asking for a result never waits, and keeps the handle if there is none.
+        let ready = pool.scope(|scope| scope.spawn(|| vec![4usize, 5]));
+        assert_eq!(ready.try_join().ok(), Some(vec![4usize, 5]));
+        let asked = pool.scope(|scope| {
+            let mut job = scope.spawn(|| { thread::sleep(Duration::from_millis(2)); 6usize });
+            for _ in 0..3usize {
+                match job.try_join() {
+                    Ok(answer) => return answer,
+                    Err(again) => job = again,
+                }
+            }
+            job.join()
+        });
+        assert_eq!(asked, 6);
+
+        // A job can wait for a slow one, and can open its own scope.
+        let sum = pool.scope(|scope| {
+            let slow = scope.spawn(|| { thread::sleep(Duration::from_millis(5)); 40usize });
+            let nested = scope.spawn(|| pool.scope(|inner| {
+                let one = inner.spawn(|| 1usize);
+                let two = inner.spawn(|| 1usize);
+                one.join() + two.join()
+            }));
+            slow.join() + nested.join()
+        });
+        assert_eq!(sum, 42);
+    }
+
+    // Several callers share the workers.
+    thread::scope(|threads| {
+        for caller in 0..6usize {
+            threads.spawn(move || {
+                let pool = Pool::new(1 + caller);
+                for turn in 0..200usize {
+                    let total = pool.scope(|scope| {
+                        let mut jobs = Vec::new();
+                        for i in 0..20usize { jobs.push(scope.spawn(move || i * turn)); }
+                        let mut total = 0usize;
+                        for job in jobs { total += job.join(); }
+                        total
+                    });
+                    assert_eq!(total, 190 * turn);
+                }
+            });
+        }
+    });
+    assert!(Pool::available().threads() >= 1);
+    println!("scopes ok");
+}

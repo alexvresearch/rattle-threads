@@ -51,7 +51,7 @@ fn main() {
         }
         let hits = AtomicUsize::new(0);
         let items: Vec<usize> = (0..100).collect();
-        let actual = threads::map(pool.threads(), &items, &|n: &usize| {
+        let actual = pool.map(&items, |n: &usize| {
             pool.try_join(
                 || {
                     hits.fetch_add(1, Relaxed);

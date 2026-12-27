@@ -1,9 +1,9 @@
-use threads::{Pool, map};
+use threads::Pool;
 
 // Each order row counts espressos, cappuccinos and lattes at one counter.
 // Each recipe gives espresso shots and millilitres of milk per drink.
 fn product(pool: &Pool, orders: &[[u16; 3]], recipes: &[[u16; 2]; 3]) -> Vec<[u64; 2]> {
-    map(pool.threads(), orders, &|row: &[u16; 3]| {
+    pool.map(orders, |row: &[u16; 3]| {
         let mut totals = [0u64; 2];
         for k in 0..3 {
             for j in 0..2 {
