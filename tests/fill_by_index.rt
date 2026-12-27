@@ -1,0 +1,46 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+fn offsets(threads: usize, len: usize) {
+    let pool = Pool::new(threads);
+    let calls = AtomicUsize::new(0);
+    let mut values = vec![999usize; len + 2];
+    for factor in [3usize, 7] {
+        pool.fill_by_index(&mut values[1..len + 1], |i: usize| {
+            calls.fetch_add(1, Relaxed);
+            i * factor
+        });
+        assert_eq!(values[0], 999);
+        assert_eq!(values[len + 1], 999);
+        for i in 0usize..len {
+            assert_eq!(values[i + 1], i * factor);
+        }
+    }
+    assert_eq!(calls.load(Relaxed), len * 2);
+}
+
+struct Tracked<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn main() {
+    for threads in [0usize, 1, 2, 4, 8] {
+        for len in [0usize, 1, 2, 31, 32, 33, 1027] {
+            offsets(threads, len);
+        }
+        let old = AtomicUsize::new(0);
+        let new = AtomicUsize::new(0);
+        {
+            let mut values = [Tracked(&old), Tracked(&old), Tracked(&old)];
+            Pool::new(threads).fill_by_index(&mut values, |_: usize| Tracked(&new));
+            assert_eq!(old.load(Relaxed), 3);
+            assert_eq!(new.load(Relaxed), 0);
+        }
+        assert_eq!(new.load(Relaxed), 3);
+        println!("budget {threads} direct output, reuse and drops ok");
+    }
+}

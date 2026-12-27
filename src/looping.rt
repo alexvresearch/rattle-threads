@@ -4,6 +4,7 @@ ghost { from Rattle.threads_pieces.specs use Every, Paired };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from std.List use List, [] };
 ghost { from std.Path use ◌≡◌ };
+ghost { from native.List use length };
 
 use std::ops::Range;
 
@@ -60,6 +61,22 @@ impl Pool {
         ensures { Counted (F-Fn.post f) range.start (max range.start range.end) result }
     {
         threads_loops::map_range(self.threads, range.start, range.end, &f)
+    }
+
+    /// Replace each output[i] with f(i), writing directly into the supplied slice.
+    #[partial]
+    #[never_panics]
+    pub fn fill_by_index<U, F>(&self, output: &mut [U], f: F)
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize) -> U + Sync,
+        requires accepts { (index : _) → index < length output.old → F-Fn.pre f index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Counted (F-Fn.post f) 0 (length output.old) output.new }
+    {
+        threads_loops::fill_by_index(self.threads, output, &f)
     }
 
     /// Call `f` once with each item, in any order.

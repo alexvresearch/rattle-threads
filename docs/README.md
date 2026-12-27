@@ -13,6 +13,7 @@
 | You have | Use |
 | --- | --- |
 | The same work for each item or index | `map`, `map_owned`, `map_range` |
+| An output slice to reuse for indexed results | `fill_by_index` (main, unreleased) |
 | Items to change | `each_mut` |
 | One result from many items | `map_reduce`, or `fold_chunks` if the order of rounding matters |
 | Work that needs a buffer or a neighbor | `map_chunks`, `map_chunks_mut`, `each_chunk` |
@@ -20,6 +21,11 @@
 | Several different things, or a number that you only learn as you go | `scope` |
 | A list of closures that own their data | `join_all` |
 | Work that can fail | The same names with `try_` |
+
+When you already have room for the answers, pass an initialized slice to
+`fill_by_index`. Workers replace the old values in disjoint chunks, skipping
+the temporary result vectors and final join. Calls may run in any order.
+The [example](../examples/fill_by_index.rt) reuses one buffer to price two orders.
 
 The loops hand out items in batches, about eight per thread, so cheap work per item is fine.
 Very little work in total isn't worth a second thread. The [benchmarks](../benches/README.md)

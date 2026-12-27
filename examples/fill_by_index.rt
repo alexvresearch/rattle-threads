@@ -1,0 +1,11 @@
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::available();
+    let cents = [250u64, 1999, 40, 725];
+    let mut lines = [0u64; 4];
+    for counts in [[4u64, 1, 25, 2], [1, 0, 5, 1]] {
+        pool.fill_by_index(&mut lines, |i: usize| cents[i] * counts[i]);
+        println!("lines {lines:?}");
+    }
+}

@@ -15,10 +15,15 @@ The references are `std::thread::scope` and Rayon.
 
 It runs on x86-64 Linux.
 
+## On main (unreleased)
+
+`Pool::fill_by_index` writes directly into an initialized output slice. Use it when
+you can reuse storage for the results of an indexed loop.
+
 ## Next
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
-2. Write the results of a loop straight to their place. Today the parts are joined at the end, which costs time for large, cheap loops.
+2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
 3. Stop early: `any`, `all`, `find`, and errors that skip the rest.
 4. Jobs that start more jobs in the same scope.
 5. Two slices at once, and `filter`.

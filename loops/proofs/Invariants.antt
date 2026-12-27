@@ -3,7 +3,7 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_loops.crate.given {𝓁} as goal
 from Rattle.threads_loops.specs use Counted, Folded, Partition, Rest, Spans, Total, backward, joined
 from Rattle.threads_pieces.specs use Every, Paired
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 from native.List use length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
@@ -108,5 +108,14 @@ reducing-combine_totals generics = record {
       → Rest (generics.C-Fn.post now.args.combine.now) now.all values result
       → (all : List generics.U.Value) × Paired (λ it value. it ≡ Some value) now.args.totals all
         × Total (generics.C-Fn.post now.args.combine.now) all result;
+  };
+}
+
+abbrev pub ranges-fill : (generics : _) → goal.ranges-fill-given {0} generics
+ranges-fill generics = record {
+  loop-item = λ now. record {
+    remaining : now.index + length now.item-iterator.rest.new ≡ (now.args.start + length now.args.part.new);
+    done : Counted (generics.F-Fn.post now.args.f.now) now.index (now.args.start + length now.args.part.new) now.item-iterator.rest.new
+      → Counted (generics.F-Fn.post now.args.f.now) now.args.start (now.args.start + length now.args.part.new) now.args.part.new;
   };
 }

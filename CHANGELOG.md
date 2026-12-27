@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `Pool::fill_by_index` writes indexed results straight into a caller's slice.
+
 ## 0.1.1
 
 - More is proved to end: the board, cutting a slice into parts, and the spins before a thread sleeps.

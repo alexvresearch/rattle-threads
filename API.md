@@ -20,6 +20,7 @@ passed by value. No call returns before all its work is done.
 | `map(&items, f)` | `Vec` of `f(&item)`, in item order. |
 | `map_owned(items, f)` | The same, but each item moves into its call. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
+| `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
 

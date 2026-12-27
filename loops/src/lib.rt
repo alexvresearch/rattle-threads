@@ -21,7 +21,7 @@ mod reducing;
 
 pub use batches::partition;
 pub use owned::map_owned;
-pub use ranges::{each_index, map_range};
+pub use ranges::{each_index, fill_by_index, map_range};
 pub use reducing::map_reduce;
 
 use batches::{join_parts, share};

@@ -1,13 +1,13 @@
 from RattleGenerated.Prelude use None, Option, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_loops.crate.needs {𝓁} as needs
-from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, max, min, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Rest, Spans, Total, backward, joined
-from Rattle.threads_pieces.specs use Every, Paired
+from Rattle.threads_pieces.specs use Every, Paired, chunk
 from Rattle.threads_loops.crate.proofs.Joining use
-    all-chunks, backward-append, backward-paired, counted-at, every-parts, every-span, group-parts, join-parts,
+    all-chunks, counted-chunks, taken, backward-append, backward-paired, counted-at, every-parts, every-span, group-parts, join-parts,
     join-spans, no-items, paired-weaken, parts-full, push-tail, split-last, units
-from native.List use drop, length, take, take-append-drop
+from native.List use drop, length, length-drop, take, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -406,3 +406,60 @@ reducing-combine_totals-returns-clause-some g it = λ total returned.
     it.loop-total.invariant.done [] total
       (subst (λ xs. Paired (λ now value. now ≡ Some value) xs []) (sym none) tt)
       (subst (λ now. Rest post now [] total) (sym returned) refl)
+
+pub ranges-fill-f-item-allowed : needs.ranges-fill-f-item-allowed-goal
+ranges-fill-f-item-allowed g it = λ does. inl (_, _, does)
+
+pub ranges-fill-loop-item-preserved : needs.ranges-fill-loop-item-preserved-goal
+ranges-fill-loop-item-preserved g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let end = it.args.start + length it.args.part.new in
+    let rest = it.borrow-next.new.rest.new in
+    let same : it.loop-item.item-iterator.rest.new ≡ it.f-item.result ∷ rest = grind default_tactic in
+    let at = it.loop-item.invariant in
+    let size = ap length same in
+    record {
+      remaining = omega only (at.remaining, size, it.index.is);
+      done = λ later. at.done (subst (Counted post it.loop-item.index end) (sym same)
+        (omega only (at.remaining, size), it.f-item.ensures.value,
+          subst (λ i. Counted post i end rest) it.index.is later));
+    }
+
+pub ranges-fill-returns : needs.ranges-fill-returns-goal
+ranges-fill-returns g it =
+    let none : it.loop-item.item-iterator.rest.new ≡ [] = grind default_tactic in
+    let size = ap length none in
+    it.loop-item.invariant.done
+      (subst (Counted (g.F-Fn.post it.args.f.now) it.loop-item.index (it.args.start + length it.args.part.new))
+        (sym none) (omega only (it.loop-item.invariant.remaining, size)))
+
+pub ranges-fill_by_index-each_chunk-requires-clause-is_ready :
+    needs.ranges-fill_by_index-each_chunk-requires-clause-is_ready-goal
+ranges-fill_by_index-each_chunk-requires-clause-is_ready g it = λ place inside new.
+    let width = it.share-width.result in
+    let xs = it.args.output.old in
+    let short = length-drop (place * width) xs in
+    let size = taken width (drop (place * width) xs) in
+    let shift : (0 + place) * width ≡ place * width = ap (λ i. i * width) (omega) in
+    let len : it.len-total.result ≡ length xs = grind default_tactic in
+    record { lower = record {
+      fits = omega only (short, size, inside, len, shift);
+      accepts = λ i below. it.requires.accepts i (omega only (below, len));
+    }; }
+
+pub ranges-fill_by_index-returns : needs.ranges-fill_by_index-returns-goal
+ranges-fill_by_index-returns g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let width = it.share-width.result in
+    let xs = it.borrow-each_chunk.new in
+    let size = it.borrow-each_chunk.length in
+    let end : 0 + length xs ≡ length it.args.output.old = omega only size in
+    subst (Counted post 0 (length it.args.output.old)) (sym it.end-output)
+      (subst (λ n. Counted post 0 n xs) end
+        (counted-chunks post width (length xs) 0 xs it.share-width.ensures.value omega
+          λ place inside.
+            let part = chunk width place xs in
+            let shift : (0 + place) * width ≡ place * width = ap (λ i. i * width) (omega) in
+            let start : (0 + place) * width ≡ 0 + place * width = omega only shift in
+            subst (λ i. Counted post i (i + length part) part) start
+              (it.each_chunk.ensures.value place (omega only (inside, size))).lower))

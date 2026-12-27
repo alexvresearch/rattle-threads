@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ, max, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, �
 from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Spans, Total, backward, joined
 from Rattle.threads_pieces.specs use Every, Paired, chunk
 from RattleGenerated.Prelude use None, Option, Some
-from native.List use drop, drop-drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop
+from native.List use drop, drop-drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -211,3 +211,47 @@ backward-paired P Gives before after each (_ ∷ _) [] none = absurd none.lower
 backward-paired P Gives before after each (old ∷ olds) (new ∷ news) (here, later) =
     paired-append P (backward before olds) (backward after news) (before old) (after new)
       (backward-paired P Gives before after each olds news later) (each old new here)
+
+pub taken : {U : Type 0} (width : ℕ) (xs : List U)
+    → length (take width xs) ≡ min width (length xs)
+taken width xs =
+    let sides : (width ≤ length xs) ⊎ (length xs ≤ width) = omega in
+    elim sides [
+      | inl long ↦ length-take_of_le width xs long ∙ omega only long
+      | inr short ↦ ap length (take_of_length-le xs {i = width} short) ∙ omega only short
+    ]
+
+-- Each chunk starts at its global offset. A short final chunk leaves no suffix.
+pub counted-chunks : {U : Type 0} (post : ℕ → U → Type 0) (width fuel start : ℕ) (xs : List U)
+    → 0 < width → length xs ≤ fuel
+    → ((place : ℕ) → place * width < length xs →
+        Counted post (start + place * width) (start + place * width + length (chunk width place xs))
+          (chunk width place xs))
+    → Counted post start (start + length xs) xs
+counted-chunks post width fuel start [] _ _ _ = omega
+counted-chunks post width zero start (_ ∷ _) _ few _ = absurd (omega only few)
+counted-chunks {U} post width (suc fuel) start (x ∷ xs) positive few each =
+    let all = x ∷ xs in
+    let n = length (take width all) in
+    let size = taken width all in
+    let short = length-drop width all in
+    let at : zero * width ≡ 0 = omega in
+    let first = subst (λ i. Counted post (start + i) (start + i + length (take width (drop i all)))
+        (take width (drop i all))) at (each 0 (omega only at)) in
+    let rest = counted-chunks post width fuel (start + n) (drop width all) positive
+      (omega only (few, short, positive)) λ place inside.
+        let step : suc place * width ≡ place * width + width = omega in
+        let same : chunk width place (drop width all) ≡ chunk width (suc place) all =
+          ap (take width) (drop-drop (place * width) width all ∙ ap (λ i. drop i all) (omega only step)) in
+        let next : start + n + place * width ≡ start + suc place * width =
+          omega only (inside, short, step, size) in
+        subst (λ ys. Counted post (start + n + place * width) (start + n + place * width + length ys) ys)
+          (sym same) (subst (λ i. Counted post i (i + length (chunk width (suc place) all))
+            (chunk width (suc place) all)) (sym next) (each (suc place) (omega only (inside, short, step)))) in
+    let base : start + 0 ≡ start = omega in
+    let finish : start + n + length (drop width all) ≡ start + length all = omega only (size, short) in
+    subst (Counted post start (start + length all)) (take-append-drop width all)
+      (counted-append post start (start + n) (start + length all) (take width all) (drop width all)
+        (subst (λ i. Counted post i (i + n) (take width all)) base first)
+        (subst (λ i. Counted post (start + n) i (drop width all))
+          finish rest))

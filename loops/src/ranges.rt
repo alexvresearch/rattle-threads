@@ -1,4 +1,4 @@
-ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use max, ◌*◌, ◌+◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_loops.specs use Counted, Spans };
 ghost { from native.List use length };
 ghost { from std.List use List };
@@ -77,4 +77,43 @@ fn cut(start: usize, end: usize, width: usize) -> Vec<(usize, usize)>
         at = next;
     }
     spans
+}
+
+/// Distribute disjoint output chunks without allocating any result vectors.
+#[partial]
+pub fn fill_by_index<U, F>(threads: usize, output: &mut [U], f: &F)
+where
+    U: Drop + Send,
+    F: Fn<0>(usize) -> U + Sync,
+    requires accepts { (index : _) → index < length output.old → F-Fn.pre f.now index }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { Counted (F-Fn.post f.now) 0 (length output.old) output.new }
+{
+    let total = output.len();
+    let width = share(threads, total);
+    threads_pieces::each_chunk(threads, output, width, &|place: usize, part: &mut [U]|
+        requires fits { place * width.now + length part.old ≤ total.now }
+        requires accepts { (index : _) → index < total.now → F-Fn.pre f.now index }
+        ensures { Counted (F-Fn.post f.now) (place * width.now) (place * width.now + length part.new) part.new }
+        panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+    {
+        let start = place * width;
+        fill(part, start, total, f);
+    });
+}
+
+#[partial]
+#[inline]
+fn fill<U: Drop, F: Fn<0>(usize) -> U>(part: &mut [U], start: usize, end: usize, f: &F)
+    requires fits { start + length part.old ≤ end }
+    requires accepts { (index : _) → index < end → F-Fn.pre f.now index }
+    ensures { Counted (F-Fn.post f.now) start (start + length part.new) part.new }
+    panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+{
+    let mut index = start;
+    for item in part {
+        *item = f(index);
+        index += 1;
+    }
 }
