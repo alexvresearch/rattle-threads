@@ -15,6 +15,7 @@ type Slot<'a, T, U> = (Option<(usize, &'a mut [T])>, Option<U>);
 impl Pool {
     /// Call `f` with the number and the items of each chunk of `width` items,
     /// which it may change. The last chunk may be shorter. The width can't be zero.
+    #[partial]
     #[never_panics]
     pub fn each_chunk<T, F>(&self, items: &mut [T], width: usize, f: F)
     where
@@ -31,6 +32,7 @@ impl Pool {
 
     /// Give each disjoint chunk to `f` with its starting offset in `items`.
     /// Return one answer per chunk in slice order. Width zero means one.
+    #[partial]
     #[never_panics]
     pub fn map_chunks_mut<T, U, F>(&self, items: &mut [T], width: usize, f: F) -> Vec<U>
     where

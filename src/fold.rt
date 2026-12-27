@@ -11,6 +11,7 @@ use crate::Pool;
 impl Pool {
     /// Call `f` on consecutive chunks of `width` items, and return one answer
     /// per chunk in order. The last chunk may be shorter. Width zero means one.
+    #[partial]
     #[never_panics]
     pub fn map_chunks<T, U, F>(&self, items: &[T], width: usize, f: F) -> Vec<U>
     where
@@ -32,6 +33,7 @@ impl Pool {
     /// Summarize consecutive, nonempty chunks in parallel, then merge their
     /// answers on the caller from left to right, starting with `initial`.
     /// Width zero means one. An empty input returns `initial` without callbacks.
+    #[partial]
     #[never_panics]
     pub fn fold_chunks<T, U, A, F, M>(
         &self, items: &[T], width: usize, initial: A, summarize: F, merge: M,
@@ -58,6 +60,7 @@ impl Pool {
     }
 }
 
+#[partial]
 #[never_panics]
 fn summaries<T, U, F>(threads: usize, items: &[T], width: usize, f: &F) -> Vec<U>
 where
@@ -81,6 +84,7 @@ where
     { f(*chunk) })
 }
 
+#[partial]
 #[never_panics]
 fn combine<U: Drop, A, M: Fn<0>(A, U) -> A>(partials: Vec<U>, initial: A, merge: &M) -> A
     requires combines { (args : _) → M-Fn.pre merge.now args }

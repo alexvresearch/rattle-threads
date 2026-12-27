@@ -11,6 +11,7 @@ use crate::Pool;
 
 impl Pool {
     /// Return the result of `f` for each item, in item order.
+    #[partial]
     #[never_panics]
     pub fn map<T, U, F>(&self, items: &[T], f: F) -> Vec<U>
     where
@@ -27,6 +28,7 @@ impl Pool {
     }
 
     /// Move each item into `f` once, and return the results in item order.
+    #[partial]
     #[never_panics]
     pub fn map_owned<T, U, F>(&self, items: Vec<T>, f: F) -> Vec<U>
     where
@@ -45,6 +47,7 @@ impl Pool {
 
     /// Return the result of `f` for each index in the range, in order. A range
     /// that ends before it starts is empty.
+    #[partial]
     #[never_panics]
     pub fn map_range<U, F>(&self, range: Range<usize>, f: F) -> Vec<U>
     where
@@ -60,6 +63,7 @@ impl Pool {
     }
 
     /// Call `f` once with each item, in any order.
+    #[partial]
     #[never_panics]
     pub fn each<T, F>(&self, items: &[T], f: F)
     where
@@ -74,6 +78,7 @@ impl Pool {
     }
 
     /// Call `f` once with each item, which it may change, in any order.
+    #[partial]
     #[never_panics]
     pub fn each_mut<T, F>(&self, items: &mut [T], f: F)
     where
@@ -88,6 +93,7 @@ impl Pool {
     }
 
     /// Call `f` once with each index in the range, in any order.
+    #[partial]
     #[never_panics]
     pub fn each_index<F>(&self, range: Range<usize>, f: F)
     where
@@ -103,6 +109,7 @@ impl Pool {
     /// Map each item and combine the results in item order. Return `None` for
     /// an empty slice. The budget decides how neighbors are grouped, so use an
     /// operation for which the grouping makes no difference.
+    #[partial]
     #[never_panics]
     pub fn map_reduce<T, U, F, C>(&self, items: &[T], f: F, combine: C) -> Option<U>
     where

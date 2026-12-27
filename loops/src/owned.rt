@@ -9,6 +9,7 @@ use crate::batches::share;
 use crate::each_part;
 
 /// Moves each item into `f` once. The results keep the items' order.
+#[partial]
 pub fn map_owned<T, U, F>(threads: usize, items: Vec<T>, f: &F) -> Vec<U>
 where
     T: Drop + Send,
@@ -40,6 +41,7 @@ where
     join_back(slots, len)
 }
 
+#[partial]
 #[inline]
 fn move_each<T: Drop, U: Drop, F: Fn<0>(T) -> U>(items: Vec<T>, f: &F) -> Vec<U>
     requires accepts { (item : _) → F-Fn.pre f.now item }

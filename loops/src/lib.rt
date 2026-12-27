@@ -2,6 +2,7 @@
 //! does in a plain loop.
 
 #![targets("x86_64-linux")]
+#![total]
 #![never_panics]
 
 ghost { use Rattle.threads_loops.specs as specs };
@@ -26,6 +27,7 @@ pub use reducing::map_reduce;
 use batches::{join_parts, share};
 
 /// The result of `f` for each item, in their order.
+#[partial]
 pub fn map<T, U, F>(threads: usize, items: &[T], f: &F) -> Vec<U>
 where
     T: Sync,
@@ -49,6 +51,7 @@ where
 }
 
 /// The same on this thread.
+#[partial]
 #[inline]
 fn in_order<T, U: Drop, F: Fn<0>(&T) -> U>(items: &[T], f: &F) -> Vec<U>
     requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
@@ -63,6 +66,7 @@ fn in_order<T, U: Drop, F: Fn<0>(&T) -> U>(items: &[T], f: &F) -> Vec<U>
 }
 
 /// Calls `f` once with each item.
+#[partial]
 pub fn each<T, F>(threads: usize, items: &[T], f: &F)
 where
     T: Sync,
@@ -76,6 +80,7 @@ where
 }
 
 /// Calls `f` once with each item, which it may change.
+#[partial]
 pub fn each_mut<T, F>(threads: usize, items: &mut [T], f: &F)
 where
     T: Send,
@@ -89,6 +94,7 @@ where
 }
 
 /// The same, with `width` items to a batch.
+#[partial]
 fn each_part<T, F>(threads: usize, items: &mut [T], width: usize, f: &F)
 where
     T: Send,
@@ -105,6 +111,7 @@ where
     { change(part, f) });
 }
 
+#[partial]
 #[inline]
 fn change<T, F: Fn<0>(&mut T)>(items: &mut [T], f: &F)
     requires accepts { (item : _) → F-Fn.pre f.now item }

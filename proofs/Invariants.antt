@@ -28,6 +28,7 @@ fold-combine generics = record {
 
 abbrev pub chunks_mut-split : (generics : _) → goal.chunks_mut-split-given {0} generics
 chunks_mut-split generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     left : now.start + length now.rest.old ≡ length now.args.items.old;
     done : (tail : _) → Chunks (λ start part slot. slot.0 ≡ Some (start, part))
@@ -64,6 +65,7 @@ batch-impl-Pool-join_all g = record {
 
 abbrev pub weighted-checked_total : goal.weighted-checked_total-given {0}
 weighted-checked_total = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     all : now.sum + cost now.rest.now ≡ cost now.args.costs.now;
   };
@@ -71,6 +73,7 @@ weighted-checked_total = record {
 
 abbrev pub weighted-cut : goal.weighted-cut-given {0}
 weighted-cut = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     count : length now.rest.now ≤ length now.args.costs.now;
     room : now.slots ≤ length now.rest.now + 1;
@@ -86,6 +89,7 @@ weighted-cut = record {
 
 abbrev pub weighted-impl-Pool-weighted_chunks : goal.weighted-impl-Pool-weighted_chunks-given {0}
 weighted-impl-Pool-weighted_chunks = record {
+  loop-slots-measure = λ now. now.slots;
   loop-slots = λ now. record {
     size : now.start + length now.rest.now ≡ length now.args.costs.now;
     count : length now.chunks + now.slots ≡ min now.args.self.now.threads (length now.args.costs.now);

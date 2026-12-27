@@ -3,7 +3,8 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_loops.crate.given {𝓁} as goal
 from Rattle.threads_loops.specs use Counted, Folded, Partition, Rest, Spans, Total, backward, joined
 from Rattle.threads_pieces.specs use Every, Paired
-from Prim.Native.Nat use ◌≤◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
@@ -31,6 +32,7 @@ change generics = record {
 
 abbrev pub batches-partition : (generics : _) → goal.batches-partition-given {0} generics
 batches-partition generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     done : (tail : _) → Partition (λ part. part.now) now.width tail now.rest.now
       → Partition (λ part. part.now) now.width (now.parts ++ tail) now.args.items.now;
@@ -52,11 +54,13 @@ owned-move_each generics = record {
 
 abbrev pub owned-cut_back : (generics : _) → goal.owned-cut_back-given {0} generics
 owned-cut_back generics = record {
+  loop-items-measure = λ now. length now.items;
   loop-items = λ now. record { whole : now.items ++ backward (λ slot. slot.0) now.slots ≡ now.args.items; };
 }
 
 abbrev pub owned-join_back : (generics : _) → goal.owned-join_back-given {0} generics
 owned-join_back generics = record {
+  loop-slots-measure = λ now. length now.slots;
   loop-slots = λ now. record {
     whole : now.all ++ backward (λ slot. slot.1) now.slots ≡ backward (λ slot. slot.1) now.args.slots;
   };
@@ -74,6 +78,7 @@ ranges-count generics = record {
 
 abbrev pub ranges-cut : goal.ranges-cut-given {0}
 ranges-cut = record {
+  loop-at-measure = λ now. now.args.end - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.args.end;
     done : (tail : _) → Spans now.at now.args.end tail → Spans now.args.start now.args.end (now.spans ++ tail);

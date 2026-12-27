@@ -1,4 +1,5 @@
 #![targets("x86_64-linux")]
+#![total]
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from native.List use length, get_elem? };
 ghost { from std.List use [], ◌∷◌ };
@@ -34,6 +35,7 @@ impl Pool {
 
     /// One thread for each processor that this one may run on, or one if the
     /// system doesn't say. A container's processor quota isn't counted.
+    #[partial]
     #[never_panics]
     #[unconfined]
     pub fn available() -> Self {

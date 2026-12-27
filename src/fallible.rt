@@ -47,6 +47,7 @@ impl Pool {
 
     /// Run `f` on every item. Return all values in order or the first error
     /// in item order together with its zero-based index.
+    #[partial]
     #[never_panics]
     pub fn try_map<T, U, E, F>(&self, items: &[T], f: F) -> Result<Vec<U>, (usize, E)>
     where
@@ -76,6 +77,7 @@ impl Pool {
     /// Replace the vector only if every call succeeds. Otherwise leave the
     /// original values in place and return the lowest failing index and its error.
     /// A successful replacement may change the vector's allocation.
+    #[partial]
     #[never_panics]
     pub fn try_map_in_place<T, E, F>(&self, items: &mut Vec<T>, f: F) -> Result<(), (usize, E)>
     where

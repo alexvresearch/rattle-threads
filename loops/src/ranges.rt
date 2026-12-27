@@ -8,6 +8,7 @@ ghost { from std.Path use ◌≡◌ };
 use crate::batches::{join_parts, share};
 
 /// The result of `f` for each index from `start` up to `end`, in their order.
+#[partial]
 pub fn map_range<U, F>(threads: usize, start: usize, end: usize, f: &F) -> Vec<U>
 where
     U: Drop + Send,
@@ -33,6 +34,7 @@ where
 }
 
 /// Calls `f` once with each index from `start` up to `end`.
+#[partial]
 pub fn each_index<F>(threads: usize, start: usize, end: usize, f: &F)
 where
     F: Fn<0>(usize) + Sync,
@@ -44,6 +46,7 @@ where
     map_range(threads, start, end, f);
 }
 
+#[partial]
 #[inline]
 fn count<U: Drop, F: Fn<0>(usize) -> U>(start: usize, end: usize, f: &F) -> Vec<U>
     requires ordered { start ≤ end }

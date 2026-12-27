@@ -9,6 +9,7 @@ use crate::batches::{partition, share};
 
 /// Maps each item and combines the results, or gives `None` if there are no items. Each batch is
 /// combined from left to right, and then the batches are. The order never changes.
+#[partial]
 pub fn map_reduce<T, U, F, C>(threads: usize, items: &[T], f: &F, combine: &C) -> Option<U>
 where
     T: Sync,
@@ -47,6 +48,7 @@ where
 }
 
 /// The same on this thread, as one batch.
+#[partial]
 #[inline]
 fn total<T, U: Drop, F: Fn<0>(&T) -> U, C: Fn<0>(U, U) -> U>(items: &[T], f: &F, combine: &C) -> Option<U>
     requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
@@ -72,6 +74,7 @@ fn total<T, U: Drop, F: Fn<0>(&T) -> U, C: Fn<0>(U, U) -> U>(items: &[T], f: &F,
 }
 
 /// Combines the batches' totals. No batch is empty, so each has one.
+#[partial]
 fn combine_totals<U: Drop, C: Fn<0>(U, U) -> U>(totals: Vec<Option<U>>, combine: &C) -> Option<U>
     requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
     requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
