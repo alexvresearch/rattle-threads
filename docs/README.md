@@ -1,0 +1,81 @@
+# Guide
+
+- [Choose a call](#choose-a-call)
+- [Choose a budget](#choose-a-budget)
+- [Start jobs in a scope](#start-jobs-in-a-scope)
+- [Uneven work](#uneven-work)
+- [Calls inside calls](#calls-inside-calls)
+- [Add it to a project](install.md)
+- [All calls](../API.md)
+
+## Choose a call
+
+| You have | Use |
+| --- | --- |
+| The same work for each item or index | `map`, `map_owned`, `map_range` |
+| Items to change | `each_mut` |
+| One result from many items | `map_reduce`, or `fold_chunks` if the order of rounding matters |
+| Work that needs a buffer or a neighbor | `map_chunks`, `map_chunks_mut`, `each_chunk` |
+| Two different things to do | `join` |
+| Several different things, or a number that you only learn as you go | `scope` |
+| A list of closures that own their data | `join_all` |
+| Work that can fail | The same names with `try_` |
+
+The loops hand out items in batches, about eight per thread, so cheap work per item is fine.
+Very little work in total isn't worth a second thread. The [benchmarks](../benches/README.md)
+show where that lies.
+
+## Choose a budget
+
+`Pool::new(4)` means the caller and up to three helpers. The helpers belong to the
+whole program. They start when a call first needs them, wait between calls, and serve every
+pool. If two threads call a pool of four at the same time, they share the same three helpers.
+
+`Pool::available()` asks the system how many processors this thread may use. In a container
+with a processor quota, set the number yourself.
+
+In a scope, the budget says how many threads are kept ready. If another call has started
+more, those may take the scope's jobs too.
+
+The result never depends on how many threads there really were. Only `map_reduce` looks at the
+budget, and only its grouping changes.
+
+## Start jobs in a scope
+
+```rust
+use threads::Pool;
+
+fn main() {
+    let page = String::from("salt tin rope tin salt tin");
+    let pool = Pool::new(4);
+    let (words, longest, tins) = pool.scope(|scope| {
+        let words = scope.spawn(|| page.split(' ').count());
+        let longest = scope.spawn(|| page.split(' ').map(|word| word.len()).max());
+        let tins = scope.spawn(|| page.replace("tin", "TIN"));
+        (words.join(), longest.join(), tins.join())
+    });
+    println!("{words} words, longest {longest:?}");
+    println!("{tins}");
+}
+```
+
+Jobs can borrow anything that outlives the scope. A job that you don't join still runs before
+the scope ends. To look for a result without waiting, use `try_join`, which gives the handle
+back if there is none yet.
+
+## Uneven work
+
+The threads take batches as they get free, so a slow item holds up only its own batch. If a few
+rows cost far more than the rest and you know the costs, plan with `weighted_chunks` and run one
+job for each range with `join_all`. It cuts where each range has reached its share of what is
+left. A single expensive row stays whole.
+
+The [example](../examples/weighted_chunks.rt) splits a graph by its edges.
+
+## Calls inside calls
+
+A callback can use the pool too. While a caller has work that nobody took, it does that work
+itself, so calls inside calls don't run out of threads.
+
+What can still hang is a callback that waits for something only another callback does, for
+example on a lock or a barrier. Neither the types nor the proofs stop you from that.

@@ -1,0 +1,62 @@
+use std::thread;
+use std::time::Instant;
+use threads::Pool;
+
+/// The shortest of 15 runs, in microseconds.
+fn best<F: Drop + FnMut()>(mut run: F) -> f64 {
+    let mut best = 1.0e12f64;
+    for _ in 0..15 {
+        let start = Instant::now();
+        run();
+        let took = start.elapsed().as_secs_f64() * 1.0e6;
+        if took < best { best = took; }
+    }
+    best
+}
+
+fn spin(x: u64, steps: u64) -> u64 {
+    let mut a = x;
+    for i in 0..steps { a = a.wrapping_mul(6364136223846793005).wrapping_add(i); }
+    a
+}
+
+/// The same map with new threads for every call, and one even part for each.
+fn fresh(threads: usize, xs: &[u64], steps: u64) -> Vec<u64> {
+    let width = xs.len().div_ceil(threads).max(1);
+    thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        for part in xs.chunks(width) {
+            jobs.push(scope.spawn(move || part.iter().map(|x| spin(*x, steps)).collect::<Vec<u64>>()));
+        }
+        let mut all = Vec::with_capacity(xs.len());
+        for job in jobs { all.append(&mut job.join().unwrap()); }
+        all
+    })
+}
+
+fn main() {
+    let pool = Pool::new(4);
+    let one = Pool::new(1);
+    let mut check = 0u64;
+    println!("map: items, steps each, 1 thread, 4 threads, 4 new threads (us)");
+    for (len, steps) in [(1_000_000usize, 0u64), (1_000_000, 20), (10_000, 0), (10_000, 200), (100, 20_000), (4, 1_000_000)] {
+        let xs: Vec<u64> = (0..len as u64).collect();
+        let a = best(|| { let out = one.map(&xs, |x| spin(*x, steps)); check = check.wrapping_add(out[len - 1]); });
+        let b = best(|| { let out = pool.map(&xs, |x| spin(*x, steps)); check = check.wrapping_add(out[len - 1]); });
+        let c = best(|| { let out = fresh(4, &xs, steps); check = check.wrapping_add(out[len - 1]); });
+        println!("{len} {steps} {a:.1} {b:.1} {c:.1}");
+    }
+
+    println!("1000 small calls: pool, new threads (us)");
+    let a = best(|| { for _ in 0..1000 { let _ = pool.join(|| spin(1, 1), || spin(2, 1)); } });
+    let b = best(|| {
+        for _ in 0..1000 {
+            thread::scope(|scope| { let job = scope.spawn(|| spin(1, 1)); let _ = spin(2, 1); let _ = job.join(); });
+        }
+    });
+    println!("join {a:.0} {b:.0}");
+    let a = best(|| pool.scope(|scope| { for i in 0..1000u64 { scope.spawn(move || spin(i, 1)); } }));
+    let b = best(|| thread::scope(|scope| { for i in 0..1000u64 { scope.spawn(move || spin(i, 1)); } }));
+    println!("spawn {a:.0} {b:.0}");
+    println!("check {check}");
+}

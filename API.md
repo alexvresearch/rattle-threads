@@ -1,0 +1,74 @@
+# API reference
+
+Import from `threads`. The [guide](docs/README.md) helps to choose a call.
+
+Everything is a method of `Pool`. A callback gets borrowed data unless noted, and is itself
+passed by value. No call returns before all its work is done.
+
+## The pool
+
+| Call | Result |
+| --- | --- |
+| `Pool::new(threads)` | A budget that includes the caller. Zero means one. This starts no threads. |
+| `Pool::available()` | One thread for each processor that this one may use, or one if the system doesn't say. A container's processor quota isn't counted. |
+| `pool.threads()` | The budget, at least one. |
+
+## Loops
+
+| Call | Result |
+| --- | --- |
+| `map(&items, f)` | `Vec` of `f(&item)`, in item order. |
+| `map_owned(items, f)` | The same, but each item moves into its call. |
+| `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
+| `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
+| `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
+
+`map_reduce` groups neighbors, and the budget decides how. If `(a + b) + c` isn't
+`a + (b + c)`, as with floats, then the result can depend on the budget. Use `fold_chunks`
+when it mustn't.
+
+## Chunks
+
+Chunks lie side by side, and the last one may be shorter.
+
+| Call | Result |
+| --- | --- |
+| `map_chunks(&items, width, f)` | `Vec` of `f(part)`, in order. |
+| `fold_chunks(&items, width, initial, summarize, merge)` | Runs `summarize(part)` in parallel, then `merge(total, summary)` on the caller from left to right. The budget makes no difference to the result. |
+| `each_chunk(&mut items, width, f)` | Calls `f(number, part)`. The width can't be zero. |
+| `map_chunks_mut(&mut items, width, f)` | `Vec` of `f(start, part)`, where `start` is the chunk's place in `items`. |
+| `weighted_chunks(&costs)` | `Some` of up to `threads()` ranges `(start, end)` with fair shares of the costs, or `None` if their sum is above `usize::MAX`. |
+
+Except for `each_chunk`, a width of zero means one.
+
+## Jobs
+
+| Call | Result |
+| --- | --- |
+| `join(left, right)` | Both results. The closures may be of different types. |
+| `join_all(jobs)` | The results of a `Vec` of closures of one type, in order. |
+| `scope(f)` | Calls `f(scope)`, and returns its result once every job of the scope is done. |
+| `scope.spawn(work)` | Starts a job, and gives a `Handle`. With a budget of one, the job runs at once. |
+| `handle.join()` | The job's result. If no thread has begun the job, it runs here. |
+| `handle.try_join()` | `Ok` of the result if it is there, or `Err` of the handle. |
+| `together(work)` | Calls `work()` `threads()` times in all, on as many threads as come. |
+
+A handle can also be joined after its scope. Its type is `Handle<Answer<F, T>>`, where `F` is
+the closure, so leave the type out.
+
+## Errors
+
+| Call | Result |
+| --- | --- |
+| `try_join(left, right)` | `Ok` of both, or the error, the left one if there are two. |
+| `try_join_all(jobs)` | `Ok` of all in order, or `Err((index, error))`. |
+| `try_map(&items, f)` | The same, for each item. |
+| `try_map_in_place(&mut items, f)` | Replaces a `Vec` if every call succeeds. On an error it leaves the vector as it was. |
+
+All work runs even after an error, and the error is the one with the lowest index.
+
+## Rules for callbacks
+
+- They must not panic. A proved caller has to show it. In an unproved program a panic ends the program.
+- One callback must not wait for another to start. With a budget of one, they run one after the other.
+- They can call the pool again.

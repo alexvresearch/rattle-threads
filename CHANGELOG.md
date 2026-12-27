@@ -1,0 +1,16 @@
+# Changelog
+
+## 0.1.0
+
+The first release.
+
+- `Pool` with a budget, on workers that wait between calls.
+- Loops over slices, vectors and ranges, with ordered results, and `map_reduce`.
+- Chunks to read, fold or change, and ranges by cost.
+- Scopes that start jobs of any kind, with a handle for each result.
+- `join`, `join_all` and calls for work that can fail.
+- It is proved that each result belongs to its input.
+
+If you used `main` before: `map`, `try_map`, `try_map_in_place`, `fold_chunks`,
+`map_chunks_mut`, `each_chunk` and `together` are now methods of `Pool`, and take their
+callbacks by value. `map(4, &items, &f)` is `Pool::new(4).map(&items, f)`.

@@ -1,0 +1,25 @@
+# Roadmap
+
+The references are `std::thread::scope` and Rayon.
+
+## Available today
+
+| Part | Supported | Limits |
+| --- | --- | --- |
+| Pool | Workers for the whole program, a budget for each pool, the number of processors | No separate groups of workers, no names or pinning |
+| Loops | Over slices, vectors and ranges of `usize`, by reference, by value and in place | No chains such as `par_iter().filter()` |
+| Reductions | `map_reduce`, `fold_chunks` | |
+| Chunks | Fixed widths, and ranges by cost | |
+| Jobs | `join`, `join_all`, scopes with handles | A job can't start more jobs in the scope it belongs to, but it can open its own |
+| Errors | The first in order | All work runs, even after an error |
+
+It runs on x86-64 Linux.
+
+## Next
+
+1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
+2. Write the results of a loop straight to their place. Today the parts are joined at the end, which costs time for large, cheap loops.
+3. Stop early: `any`, `all`, `find`, and errors that skip the rest.
+4. Jobs that start more jobs in the same scope.
+5. Two slices at once, and `filter`.
+6. Sorting. Until then, Rattle Parallel has it.
