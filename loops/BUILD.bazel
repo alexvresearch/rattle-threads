@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "threads_loops",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pieces:threads_pieces",
+        "@rattle//library/std",
+    ],
+)

@@ -1,56 +1,84 @@
 ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
-ghost { from Rattle.threads.specs use Fold, Partition };
+ghost { from Rattle.threads.specs use Fold };
+ghost { from Rattle.threads_loops.specs use Partition };
 ghost { from Rattle.threads_pieces.specs use Paired };
 ghost { from native.List use length };
 ghost { from std.List use List };
+ghost { from std.Path use ◌≡◌ };
 
-/// Summarize consecutive, nonempty chunks in parallel, then merge their
-/// answers on the caller from left to right, starting with `initial`.
-/// Width zero means one. An empty input returns `initial` without callbacks.
+use crate::Pool;
+
+impl Pool {
+    /// Call `f` on consecutive chunks of `width` items, and return one answer
+    /// per chunk in order. The last chunk may be shorter. Width zero means one.
+    #[never_panics]
+    pub fn map_chunks<T, U, F>(&self, items: &[T], width: usize, f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&[T]) -> U + Sync,
+        requires accepts { (part : _) → 0 < length part.now → length part.now ≤ max width 1 → F-Fn.pre f part }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures {
+            (parts : List _) × Partition (λ part. part.now) (max width 1) parts items.now
+            × Paired (λ part value. F-Fn.post f part value) parts result
+        }
+    {
+        summaries(self.threads, items, width.max(1), &f)
+    }
+
+    /// Summarize consecutive, nonempty chunks in parallel, then merge their
+    /// answers on the caller from left to right, starting with `initial`.
+    /// Width zero means one. An empty input returns `initial` without callbacks.
+    #[never_panics]
+    pub fn fold_chunks<T, U, A, F, M>(
+        &self, items: &[T], width: usize, initial: A, summarize: F, merge: M,
+    ) -> A
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&[T]) -> U + Sync,
+        M: Drop + Fn<0>(A, U) -> A,
+        requires accepts { (part : _) → 0 < length part.now → length part.now ≤ max width 1 → F-Fn.pre summarize part }
+        requires combines { (args : _) → M-Fn.pre merge args }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires safe_merge { (call : _) (it : _) (args : _) → M-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { ((call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → M-Drop.drop-allows call it panic → ⊥) }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered {
+            (parts : List _) × (partials : List U)
+            × Paired (λ part value. F-Fn.post summarize part value) parts partials
+            × Partition (λ part. part.now) (max width 1) parts items.now
+            × Fold (λ a u b. M-Fn.post merge (a, u) b) initial partials result
+        }
+    {
+        combine(summaries(self.threads, items, width.max(1), &summarize), initial, &merge)
+    }
+}
+
 #[never_panics]
-pub fn fold_chunks<T, U, A, F, M>(
-    threads: usize, items: &[T], width: usize, initial: A, summarize: &F, merge: &M,
-) -> A
+fn summaries<T, U, F>(threads: usize, items: &[T], width: usize, f: &F) -> Vec<U>
 where
     T: Sync,
     U: Drop + Send,
     F: Fn<0>(&[T]) -> U + Sync,
-    M: Fn<0>(A, U) -> A,
-    requires accepts { (part : _) → 0 < length part.now → length part.now ≤ max width 1 → F-Fn.pre summarize.now part }
-    requires combines { (args : _) → M-Fn.pre merge.now args }
-    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
-    requires safe_merge { (call : _) (it : _) (args : _) → M-Fn.call-allows call it args panic → ⊥ }
-    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
-    ensures ordered {
-        (parts : List _) × (partials : List U)
-        × Paired (λ part value. F-Fn.post summarize.now part value) parts partials
-        × Partition (λ part. part.now) (max width 1) parts items.now
-        × Fold (λ a u b. M-Fn.post merge.now (a, u) b) initial partials result
-    }
-{
-    let parts = partition(items, width.max(1));
-    let partials = threads_pieces::map(threads, &parts, &|chunk: &&[T]|
-        requires ready { F-Fn.pre summarize.now chunk.now }
-        ensures { F-Fn.post summarize.now chunk.now result }
-        panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
-    { summarize(*chunk) });
-    combine(partials, initial, merge)
-}
-
-#[never_panics]
-fn partition<T>(items: &[T], width: usize) -> Vec<&[T]>
     requires positive { 0 < width }
-    ensures { Partition (λ part. part.now) width result items.now }
-{
-    let mut parts = Vec::new();
-    let mut rest = items;
-    while !rest.is_empty() {
-        let len = rest.len().min(width);
-        let (part, tail) = rest.split_at(len);
-        parts.push(part);
-        rest = tail;
+    requires accepts { (part : _) → 0 < length part.now → length part.now ≤ width → F-Fn.pre f.now part }
+    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures {
+        (parts : List _) × Partition (λ part. part.now) width parts items.now
+        × Paired (λ part value. F-Fn.post f.now part value) parts result
     }
-    parts
+{
+    let parts = threads_loops::partition(items, width);
+    threads_pieces::map(threads, &parts, &|chunk: &&[T]|
+        requires ready { F-Fn.pre f.now chunk.now }
+        ensures { F-Fn.post f.now chunk.now result }
+        panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+    { f(*chunk) })
 }
 
 #[never_panics]

@@ -1,59 +1,77 @@
 ghost { from Prim.Native.Nat use ℕ, max, ◌+◌, ◌<◌, ◌≤◌ };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from Rattle.threads.specs use Chunks };
-ghost { from Rattle.threads_pieces.specs use Every, Paired };
+ghost { from Rattle.threads_pieces.specs use AllDone, AllReady, Every, Paired };
 ghost { from native.List use length };
 ghost { from std.List use [], ◌∷◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
 
+use crate::Pool;
+
 // A worker takes the unique borrow and leaves its answer in the same slot.
 type Slot<'a, T, U> = (Option<(usize, &'a mut [T])>, Option<U>);
 
-/// Give each disjoint chunk to `f` with its starting offset in `items`.
-/// Return one answer per chunk in slice order. Width zero means one.
-/// Neither running the callback nor dropping an answer may panic.
-#[never_panics]
-pub fn map_chunks_mut<T, U, F>(
-    threads: usize, items: &mut [T], width: usize, f: &F,
-) -> Vec<U>
-where
-    T: Send,
-    U: Drop + Send,
-    F: Fn<0>(usize, &mut [T]) -> U + Sync,
-    requires accepts {
-        (start : ℕ) (part : _) → 0 < length part.old → length part.old ≤ max width 1
-        → start + length part.old ≤ length items.old → F-Fn.pre f.now (start, part)
+impl Pool {
+    /// Call `f` with the number and the items of each chunk of `width` items,
+    /// which it may change. The last chunk may be shorter. The width can't be zero.
+    #[never_panics]
+    pub fn each_chunk<T, F>(&self, items: &mut [T], width: usize, f: F)
+    where
+        T: Send,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires is_ready { AllReady (F-Fn.pre f) 0 width items.old }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { AllDone (λ it. F-Fn.post f it tt) 0 width items }
+    {
+        threads_pieces::each_chunk(self.threads, items, width, &f)
     }
-    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
-    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
-    ensures ordered {
-        Chunks (λ start part answer. F-Fn.post f.now (start, part) answer)
-          (max width 1) 0 result items.old items.new
-    }
-{
-    let mut slots = split::<T, U>(items, width.max(1));
-    threads_pieces::each_chunk(threads, &mut slots, 1, &|_: usize, cell: &mut [Slot<'_, T, U>]|
-        requires one { length cell.old ≡ 1 }
-        requires filled { (task : _) × (unused : _) × (cell.old ≡ (Some task, unused) ∷ []) }
-        requires ready {
-            (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
-            → (new : _) → F-Fn.pre f.now (task.0, record { old = task.1.old; new = new })
+
+    /// Give each disjoint chunk to `f` with its starting offset in `items`.
+    /// Return one answer per chunk in slice order. Width zero means one.
+    #[never_panics]
+    pub fn map_chunks_mut<T, U, F>(&self, items: &mut [T], width: usize, f: F) -> Vec<U>
+    where
+        T: Send,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &mut [T]) -> U + Sync,
+        requires accepts {
+            (start : ℕ) (part : _) → 0 < length part.old → length part.old ≤ max width 1
+            → start + length part.old ≤ length items.old → F-Fn.pre f (start, part)
         }
-        ensures {
-            (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
-            → (answer : _) × (cell.new ≡ (None, Some answer) ∷ []) × F-Fn.post f.now task answer
-        }
-        panics_only_if {
-            ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)
-            ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered {
+            Chunks (λ start part answer. F-Fn.post f (start, part) answer)
+              (max width 1) 0 result items.old items.new
         }
     {
-        let slot = &mut cell[0];
-        let (start, part) = slot.0.take().unwrap();
-        slot.1 = Some(f(start, part));
-    });
-    collect(slots)
+        let mut slots = split::<T, U>(items, width.max(1));
+        threads_pieces::each_chunk(self.threads, &mut slots, 1, &|_: usize, cell: &mut [Slot<'_, T, U>]|
+            requires one { length cell.old ≡ 1 }
+            requires filled { (task : _) × (unused : _) × (cell.old ≡ (Some task, unused) ∷ []) }
+            requires ready {
+                (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
+                → (new : _) → F-Fn.pre f (task.0, record { old = task.1.old; new = new })
+            }
+            ensures {
+                (task : _) (unused : _) → cell.old ≡ (Some task, unused) ∷ []
+                → (answer : _) × (cell.new ≡ (None, Some answer) ∷ []) × F-Fn.post f task answer
+            }
+            panics_only_if {
+                ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)
+                ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        {
+            let slot = &mut cell[0];
+            let (start, part) = slot.0.take().unwrap();
+            slot.1 = Some(f(start, part));
+        });
+        collect(slots)
+    }
 }
 
 #[never_panics]

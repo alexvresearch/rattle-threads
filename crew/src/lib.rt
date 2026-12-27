@@ -1,7 +1,8 @@
 //! Threads that wait between calls, so that a short call needn't start any.
 //!
-//! `together` is the only way in. Its caller does the work itself, and each waiting thread may do it
-//! too. A result never rests on their help: what no thread took, the caller runs.
+//! There are two ways in. With `together` the caller does the work itself, and each waiting thread
+//! may do it too. In a `scope` each job is its own work. A result never rests on the others' help:
+//! what no thread took, the caller runs.
 
 #![targets("x86_64-linux")]
 #![never_panics]
@@ -11,6 +12,10 @@ ghost { from Prim.Native.Nat use ◌+◌, ◌%◌, ◌^◌ };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from std.List use [], ◌++◌, ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
+
+mod scope;
+
+pub use scope::{Answer, Handle, Scope, scope};
 
 use std::hint;
 use std::mem;
@@ -163,6 +168,14 @@ impl Board {
             self.offers.push(Offer { id, helper });
         }
         id
+    }
+
+    /// Puts one more helper on offer for the call with this number.
+    fn add(&mut self, id: u64, helper: Helper)
+        ensures offers { self.new.offers ≡ self.old.offers ++ record { id = id; helper = helper } ∷ [] }
+        ensures rest { (self.new.next_id ≡ self.old.next_id) × (self.new.looking ≡ self.old.looking) × (self.new.threads ≡ self.old.threads) }
+    {
+        self.offers.push(Offer { id, helper });
     }
 
     /// Takes back the helpers of one call that no thread has taken.

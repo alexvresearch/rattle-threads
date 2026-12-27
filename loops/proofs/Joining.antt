@@ -1,0 +1,213 @@
+-- What the batches say about the whole.
+mod Joining where
+from Prim.Native.Nat use ℕ, max, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Spans, Total, backward, joined
+from Rattle.threads_pieces.specs use Every, Paired, chunk
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use drop, drop-drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub no-items : {T : Type 0} (items : List T) → length items ≡ 0 → items ≡ []
+no-items [] _ = refl
+no-items (_ ∷ _) none = absurd (omega only none)
+
+pub push-tail : {A : Type 0} (items pushed : List A) (item : A) (tail : List A)
+    → pushed ≡ items ++ [ item ] → pushed ++ tail ≡ items ++ (item ∷ tail)
+push-tail items pushed item tail is = ap (λ it. it ++ tail) is ∙ append_assoc items [ item ] tail
+
+pub paired-append : {A B : Type 0} (P : A → B → Type 0) (a : List A) (b : List B) (c : List A) (d : List B)
+    → Paired P a b → Paired P c d → Paired P (a ++ c) (b ++ d)
+paired-append P [] [] c d _ later = later
+paired-append P [] (_ ∷ _) c d none _ = absurd none.lower
+paired-append P (_ ∷ _) [] c d none _ = absurd none.lower
+paired-append P (_ ∷ a) (_ ∷ b) c d (here, more) later = (here, paired-append P a b c d more later)
+
+pub paired-weaken {ℓ} : {A B : Type 0} (P : A → B → Type ℓ) (Q : A → B → Type 0) (a : List A) (b : List B)
+    → ((x : A) (y : B) → P x y → Q x y) → Paired P a b → Paired Q a b
+paired-weaken P Q [] [] _ _ = tt
+paired-weaken P Q [] (_ ∷ _) _ none = absurd none.lower
+paired-weaken P Q (_ ∷ _) [] _ none = absurd none.lower
+paired-weaken P Q (x ∷ a) (y ∷ b) each (here, more) = (each x y here, paired-weaken P Q a b each more)
+
+every-front : {A : Type 0} (P : A → Type 0) (a b : List A) → Every P (a ++ b) → Every P a × Every P b
+every-front P [] b all = (tt, all)
+every-front P (_ ∷ a) b (here, more) = let rest = every-front P a b more in ((here, rest.0), rest.1)
+
+mod _ {T Part : Type 0} (read : Part → List T) where
+  -- The parts are the items cut at some places.
+  whole : (width : ℕ) (part : Part) (items : List T) → read part ≡ take (min (length items) width) items
+      → read part ++ drop (min (length items) width) items ≡ items
+  whole width part items is =
+      ap (λ it. it ++ drop (min (length items) width) items) is ∙ take-append-drop (min (length items) width) items
+
+  pub every-parts {ℓ} : (P : T → Type 0) (Q : Part → Type ℓ) (width : ℕ) (parts : List Part) (items : List T)
+      → ((part : Part) → Every P (read part) → Q part)
+      → Partition read width parts items → Every P items → Every Q parts
+  every-parts P Q width [] items _ _ _ = tt
+  every-parts P Q width (part ∷ parts) items each (_, is, later) all =
+      let n = min (length items) width in
+      let cut = every-front P (read part) (drop n items) (subst (Every P) (sym (whole width part items is)) all) in
+      (each part cut.0, every-parts P Q width parts (drop n items) each later cut.1)
+
+  pub join-parts : {U : Type 0} (P : T → U → Type 0) (width : ℕ) (parts : List Part) (items : List T)
+      (outputs : List (List U)) → Partition read width parts items
+      → Paired (λ part output. Paired P (read part) output) parts outputs → Paired P items (joined outputs)
+  join-parts P width [] items [] none _ = subst (λ it. Paired P it []) (sym none) tt
+  join-parts P width [] items (_ ∷ _) _ none = absurd none.lower
+  join-parts P width (_ ∷ _) items [] _ none = absurd none.lower
+  join-parts P width (part ∷ parts) items (output ∷ outputs) (_, is, later) (here, more) =
+      let n = min (length items) width in
+      subst (λ it. Paired P it (output ++ joined outputs)) (whole width part items is)
+        (paired-append P (read part) output (drop n items) (joined outputs) here
+          (join-parts P width parts (drop n items) outputs later more))
+
+  -- No part is empty, so each has a total.
+  pub parts-full : {U : Type 0} (width : ℕ) (parts : List Part) (items : List T) (totals : List (Option U))
+      → 0 < width → Partition read width parts items
+      → Paired (λ part total. total ≡ None → read part ≡ []) parts totals
+      → Every (λ it. (total : U) × (it ≡ Some total)) totals
+  parts-full width [] items [] _ _ _ = tt
+  parts-full width [] items (_ ∷ _) _ _ none = absurd none.lower
+  parts-full width (_ ∷ _) items [] _ _ none = absurd none.lower
+  parts-full width (part ∷ parts) items (None ∷ totals) positive (some, is, later) (here, more) =
+      let long = ap length is ∙ length-take_of_le (min (length items) width) items omega in
+      let gone = ap length (here refl) in
+      absurd (omega only (some, positive, long, gone))
+  parts-full width (part ∷ parts) items (Some total ∷ totals) positive (some, is, later) (here, more) =
+      ((total, refl), parts-full width parts (drop (min (length items) width) items) totals positive later more)
+
+  pub group-parts : {U : Type 0} (P : T → U → Type 0) (post : U × U → U → Type 0) (width : ℕ) (parts : List Part)
+      (items : List T) (totals : List (Option U)) (all : List U) → Partition read width parts items
+      → Paired (λ part out. (total : U) → out ≡ Some total
+          → (mapped : List U) × Paired P (read part) mapped × Total post mapped total) parts totals
+      → Paired (λ it value. it ≡ Some value) totals all
+      → (groups : List (List U)) × Paired P items (joined groups) × Paired (Total post) groups all
+  group-parts P post width [] items [] [] none _ _ = ([], subst (λ it. Paired P it []) (sym none) tt, tt)
+  group-parts P post width [] items (_ ∷ _) all _ none _ = absurd none.lower
+  group-parts P post width (_ ∷ _) items [] all _ none _ = absurd none.lower
+  group-parts P post width parts items [] (_ ∷ _) _ _ none = absurd none.lower
+  group-parts P post width parts items (_ ∷ _) [] _ _ none = absurd none.lower
+  group-parts P post width (part ∷ parts) items (total ∷ totals) (value ∷ all) (_, is, later) (here, more) (same, rest) =
+      let n = min (length items) width in
+      let first = here value same in
+      let next = group-parts P post width parts (drop n items) totals all later more rest in
+      (first.0 ∷ next.0,
+        subst (λ it. Paired P it (first.0 ++ joined next.0)) (whole width part items is)
+          (paired-append P (read part) first.0 (drop n items) (joined next.0) first.1 next.1),
+        (first.2, next.2))
+
+-- Every chunk's items are paired, so all are.
+pub all-chunks : {A : Type 0} (P : A → A → Type 0) (width fuel : ℕ) (before after : List A)
+    → 0 < width → length after ≡ length before → length before ≤ fuel
+    → ((place : ℕ) → place * width < length before → Paired P (chunk width place before) (chunk width place after))
+    → Paired P before after
+all-chunks P width fuel [] [] _ _ _ _ = tt
+all-chunks P width fuel [] (_ ∷ _) _ same _ _ = absurd (omega only same)
+all-chunks P width fuel (_ ∷ _) [] _ same _ _ = absurd (omega only same)
+all-chunks P width zero (_ ∷ _) (_ ∷ _) _ _ few _ = absurd (omega only few)
+all-chunks {A} P width (suc fuel) (x ∷ before) (y ∷ after) positive same few each =
+    let start : zero * width ≡ 0 = omega in
+    let first = subst (λ at. Paired P (take width (drop at (x ∷ before))) (take width (drop at (y ∷ after)))) start
+      (each 0 (omega only start)) in
+    let short = length-drop width (x ∷ before) in
+    let short' = length-drop width (y ∷ after) in
+    let rest = all-chunks P width fuel (drop width (x ∷ before)) (drop width (y ∷ after)) positive
+      (omega only (same, short, short')) (omega only (few, short, positive)) λ place inside.
+        let more : suc place * width ≡ width + place * width = omega in
+        let next : place * width + width ≡ suc place * width = omega in
+        subst (λ it. Paired P it (chunk width place (drop width (y ∷ after)))) (sym (step place next (x ∷ before)))
+          (subst (λ it. Paired P (chunk width (suc place) (x ∷ before)) it) (sym (step place next (y ∷ after)))
+            (each (suc place) (omega only (inside, short, more)))) in
+    subst (λ it. Paired P it (y ∷ after)) (take-append-drop width (x ∷ before))
+      (subst (λ it. Paired P (take width (x ∷ before) ++ drop width (x ∷ before)) it) (take-append-drop width (y ∷ after))
+        (paired-append P (take width (x ∷ before)) (take width (y ∷ after)) _ _ first rest))
+  where
+    step : (place : ℕ) → place * width + width ≡ suc place * width → (items : List A)
+        → chunk width place (drop width items) ≡ chunk width (suc place) items
+    step place next items =
+        ap (take width) (drop-drop (place * width) width items ∙ ap (λ n. drop n items) (omega only next))
+
+pub units : {T : Type 0} (P : T → Unit → Type 0) (items : List T) (outputs : List Unit) → Paired P items outputs
+    → Every (λ it. P it tt) items
+units P [] _ _ = tt
+units P (_ ∷ _) [] none = absurd none.lower
+units P (item ∷ items) (_ ∷ outputs) (here, more) = (here, units P items outputs more)
+
+mod _ {U : Type 0} (post : ℕ → U → Type 0) where
+  pub counted-le : (start end : ℕ) (outputs : List U) → Counted post start end outputs → start ≤ end
+  counted-le start end [] is = omega only is
+  counted-le start end (_ ∷ _) (less, _, _) = omega only less
+
+  pub counted-append : (start middle end : ℕ) (a b : List U) → Counted post start middle a
+      → Counted post middle end b → Counted post start end (a ++ b)
+  counted-append start middle end [] b is later = subst (λ it. Counted post it end b) (sym is) later
+  counted-append start middle end (_ ∷ a) b (less, here, more) later =
+      let up = counted-le middle end b later in
+      (omega only (less, up), here, counted-append (start + 1) middle end a b more later)
+
+  pub join-spans : (start end : ℕ) (spans : List (ℕ × ℕ)) (outputs : List (List U)) → Spans start end spans
+      → Paired (λ span output. Counted post span.0 span.1 output) spans outputs
+      → Counted post start end (joined outputs)
+  join-spans start end [] [] is _ = is
+  join-spans start end [] (_ ∷ _) _ none = absurd none.lower
+  join-spans start end (_ ∷ _) [] _ none = absurd none.lower
+  join-spans start end (span ∷ spans) (output ∷ outputs) (at, _, later) (here, more) =
+      counted-append start span.1 end output (joined outputs)
+        (subst (λ it. Counted post it span.1 output) at here) (join-spans span.1 end spans outputs later more)
+
+pub counted-at : (post : ℕ → Unit → Type 0) (start end : ℕ) (outputs : List Unit) → Counted post start end outputs
+    → (index : ℕ) → start ≤ index → index < end → post index tt
+counted-at post start end [] is index from below = absurd (omega only (is, from, below))
+counted-at post start end (_ ∷ outputs) (_, here, more) index from below =
+    elim split [ inl same ↦ subst (λ it. post it tt) same here
+      | inr past ↦ counted-at post (start + 1) end outputs more index past below ]
+  where
+    split : (start ≡ index) ⊎ (start + 1 ≤ index)
+    split = omega
+
+spans-le : (start end : ℕ) (spans : List (ℕ × ℕ)) → Spans start end spans → start ≤ end
+spans-le start end [] is = omega only is
+spans-le start end (span ∷ spans) (at, less, later) =
+    let up = spans-le span.1 end spans later in omega only (at, less, up)
+
+pub every-span {ℓ} : (P : ℕ → Type 0) (Q : ℕ × ℕ → Type ℓ) (start end : ℕ) (spans : List (ℕ × ℕ))
+    → ((span : ℕ × ℕ) → span.0 ≤ span.1 → ((index : ℕ) → span.0 ≤ index → index < span.1 → P index) → Q span)
+    → Spans start end spans → ((index : ℕ) → start ≤ index → index < end → P index) → Every Q spans
+every-span P Q start end [] _ _ _ = tt
+every-span P Q start end (span ∷ spans) each (at, less, later) all =
+    let up = spans-le span.1 end spans later in
+    (each span (omega only less) (λ index from below. all index (omega only (at, from)) (omega only (below, up))),
+      every-span P Q span.1 end spans each later
+        (λ index from below. all index (omega only (at, less, from)) below))
+
+pub backward-append : {A B : Type 0} (items : A → List B) (slots : List A) (slot : A)
+    → backward items (slots ++ [ slot ]) ≡ items slot ++ backward items slots
+backward-append items [] slot = sym (append-nil (items slot))
+backward-append items (first ∷ rest) slot =
+    ap (λ it. it ++ items first) (backward-append items rest slot)
+      ∙ append_assoc (items slot) (backward items rest) (items first)
+
+split-at : {A : Type 0} (slots : List A) (at : ℕ) (slot : A)
+    → length slots ≡ suc at → get_elem? slots at ≡ Some slot → slots ≡ take at slots ++ [ slot ]
+split-at [] at slot long _ = absurd (omega only long)
+split-at (first ∷ []) zero slot _ is = cc
+split-at (first ∷ next ∷ rest) zero slot long _ = absurd (omega only long)
+split-at (first ∷ rest) (suc at) slot long is = ap (λ it. first ∷ it) (split-at rest at slot (omega only long) is)
+
+pub split-last : {A : Type 0} (slots : List A) (slot : A)
+    → get_elem? slots (length slots - 1) ≡ Some slot → slots ≡ take (length slots - 1) slots ++ [ slot ]
+split-last [] slot never = cc
+split-last (first ∷ rest) slot is = split-at (first ∷ rest) (length (first ∷ rest) - 1) slot omega is
+
+pub backward-paired : {A B C : Type 0} (P : B → C → Type 0) (Gives : A → A → Type 0)
+    (before : A → List B) (after : A → List C)
+    → ((old new : A) → Gives old new → Paired P (before old) (after new))
+    → (olds news : List A) → Paired Gives olds news → Paired P (backward before olds) (backward after news)
+backward-paired P Gives before after each [] [] _ = tt
+backward-paired P Gives before after each [] (_ ∷ _) none = absurd none.lower
+backward-paired P Gives before after each (_ ∷ _) [] none = absurd none.lower
+backward-paired P Gives before after each (old ∷ olds) (new ∷ news) (here, later) =
+    paired-append P (backward before olds) (backward after news) (before old) (after new)
+      (backward-paired P Gives before after each olds news later) (each old new here)

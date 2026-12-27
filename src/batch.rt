@@ -6,13 +6,57 @@ ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
 
 use crate::Pool;
+use crate::fallible::all_or_first;
 
-type Slot<F, U, E> = (Option<F>, Option<Result<U, E>>);
+type Slot<F, U> = (Option<F>, Option<U>);
 
 impl Pool {
-    /// Consume one-shot jobs, including jobs that borrow disjoint local data.
-    /// Finish every job before returning the answers in order or the first
-    /// error in job order and its zero-based index. Effects are not rolled back.
+    /// Run a list of one-shot jobs, which may borrow disjoint local data, and
+    /// return their answers in order.
+    #[partial]
+    #[never_panics]
+    pub fn join_all<U, F>(&self, jobs: Vec<F>) -> Vec<U>
+    where
+        U: Drop + Send,
+        F: Drop + FnOnce<0>() -> U + Send,
+        requires accepts { Every (λ job. F-FnOnce.pre job tt) jobs }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires job_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires answer_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Paired (λ job answer. F-FnOnce.post job tt answer) jobs result }
+    {
+        let mut slots = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            slots.push((Some(job), None));
+        }
+
+        threads_pieces::each_chunk(self.threads(), &mut slots, 1, &|_: usize, cell: &mut [Slot<F, U>]|
+            requires one { length cell.old ≡ 1 }
+            requires ready { (job : _) × (cell.old ≡ (Some job, None) ∷ []) × F-FnOnce.pre job tt }
+            ensures {
+                (job : _) → cell.old ≡ (Some job, None) ∷ [] →
+                  (out : _) × (cell.new ≡ (None, Some out) ∷ []) × F-FnOnce.post job tt out
+            }
+            panics_only_if {
+                ((it : _) × F-FnOnce.call_once-allows this-call it tt panic)
+                ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        {
+            let slot = &mut cell[0];
+            let job = slot.0.take().unwrap();
+            slot.1 = Some(job());
+        });
+
+        let mut answers = Vec::with_capacity(slots.len());
+        for slot in slots {
+            answers.push(slot.1.unwrap());
+        }
+        answers
+    }
+
+    /// Run a list of one-shot jobs that can fail. Finish every job before
+    /// returning the answers in order or the first error in job order and its
+    /// zero-based index. Effects are not rolled back.
     #[partial]
     #[never_panics]
     pub fn try_join_all<U, E, F>(&self, jobs: Vec<F>) -> Result<Vec<U>, (usize, E)>
@@ -36,36 +80,6 @@ impl Pool {
                   jobs (map Ok prefix ++ (Err bad.1 ∷ rest))
         }
     {
-        let mut slots = Vec::with_capacity(jobs.len());
-        for job in jobs {
-            slots.push((Some(job), None));
-        }
-
-        threads_pieces::each_chunk(self.threads(), &mut slots, 1, &|_: usize, cell: &mut [Slot<F, U, E>]|
-            requires one { length cell.old ≡ 1 }
-            requires ready { (job : _) × (cell.old ≡ (Some job, None) ∷ []) × F-FnOnce.pre job tt }
-            ensures {
-                (job : _) → cell.old ≡ (Some job, None) ∷ [] →
-                  (out : _) × (cell.new ≡ (None, Some out) ∷ []) × F-FnOnce.post job tt out
-            }
-            panics_only_if {
-                ((it : _) × F-FnOnce.call_once-allows this-call it tt panic)
-                ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
-                ⊎ ((it : _) × E-Drop.drop-allows this-call it panic)
-            }
-        {
-            let slot = &mut cell[0];
-            let job = slot.0.take().unwrap();
-            slot.1 = Some(job());
-        });
-
-        let mut values = Vec::with_capacity(slots.len());
-        for slot in slots {
-            match slot.1.unwrap() {
-                Ok(value) => values.push(value),
-                Err(error) => return Err((values.len(), error)),
-            }
-        }
-        Ok(values)
+        all_or_first(self.join_all(jobs))
     }
 }

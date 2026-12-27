@@ -1,0 +1,254 @@
+//! Jobs that borrow, on threads that wait between calls.
+
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from std.Path use ◌≡◌ };
+
+use std::cell::{HasKey, Seen};
+use std::marker::Model;
+use std::hint;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering::{Acquire, Release};
+use std::sync::{Arc, Condvar, KeyedMutex};
+use std::thread;
+
+use crate::{BOARD, Helper, LOOKS, staff, wake};
+
+/// Calls `work` with a scope to start jobs in, and returns once they are all done. Jobs may borrow
+/// anything that outlives this call.
+pub fn scope<'env, F, T>(threads: usize, work: F) -> T
+where
+    F: Drop + FnOnce<0>(&mut Scope<'_, 'env>) -> T,
+    requires accepts { (scope : _) → F-FnOnce.pre work scope }
+    requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
+    ensures { (scope : _) × F-FnOnce.post work scope result }
+{
+    let id = BOARD.lock().open(Vec::new());
+    thread::scope(
+        move |inner|
+            requires accepts { (scope : _) → F-FnOnce.pre work scope }
+            requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
+            ensures { (scope : _) × F-FnOnce.post work scope result }
+            panics_only_if { ⊥ }
+        {
+            let mut scope = Scope { inner, threads, id };
+            let result = work(&mut scope);
+            // This waits for the jobs that a thread took, and the rest run here.
+            let rest = BOARD.lock().close(id);
+            for helper in rest {
+                helper.run();
+            }
+            result
+        },
+    )
+}
+
+/// Starts jobs that end before the scope does.
+#[derive(Drop)]
+pub struct Scope<'a, 'env> {
+    inner: &'a thread::Scope<'env>,
+    threads: usize,
+    /// What its jobs are called on the board.
+    id: u64,
+}
+
+impl<'a, 'env> Scope<'a, 'env> {
+    /// Offers a job to the waiting threads. The handle gives its result. If the scope has only one
+    /// thread, the job runs before this returns.
+    pub fn spawn<F, T>(&mut self, work: F) -> Handle<Answer<F, T>>
+    where
+        F: Drop + FnOnce<0>() -> T + Send + 'env,
+        T: Drop + Send + 'env,
+        requires accepts { F-FnOnce.pre work tt }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures job { result.job.1 ≡ work }
+        ensures same { (self.new.threads ≡ self.old.threads) × (self.new.id ≡ self.old.id) }
+    {
+        let job = Arc::new(Job::of(work));
+        if self.threads < 2 {
+            job.run();
+            return Handle(job);
+        }
+
+        staff(self.threads - 1);
+        let theirs = job.clone();
+        let help = self.inner.defer_without_panics(
+            move ||
+                requires accepts { F-FnOnce.pre theirs.state.first.job.1 tt }
+                requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+                requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+                requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+                panics_only_if { ⊥ }
+            { theirs.run() },
+        );
+        let mut board = BOARD.lock();
+        board.add(self.id, Helper::new(help));
+        // Those that look will find it, unless they have enough to do.
+        let sleepy = board.offers.len() > board.looking;
+        board.unlock();
+        wake(if sleepy { 1 } else { 0 });
+        Handle(job)
+    }
+}
+
+/// A closure until a thread takes it, and then its result until the handle does.
+#[derive(Drop)]
+#[keyed_by(FnOnce)]
+pub struct Answer<F: Drop + FnOnce<0>() -> T, T: Drop> {
+    /// The closure when the job was made, for contracts only.
+    job: Seen<F>,
+    work: Option<F>,
+    result: Option<T>,
+    ghost waits: { (it : F) → work ≡ Some it → it ≡ job.1 },
+    ghost right: { (it : T) → result ≡ Some it → F-FnOnce.post job.1 tt it },
+}
+
+/// It stays the answer of the same closure.
+impl<F: Drop + FnOnce<0>() -> T, T: Drop> HasKey for Answer<F, T> {
+    ghost Key = { F };
+    ghost key = { λ answer. answer.job.1 };
+}
+
+/// An answer that a thread may wait for.
+#[derive(Drop)]
+#[keyed_by(HasKey)]
+struct Job<A: HasKey + Drop> {
+    state: KeyedMutex<A>,
+    is_done: AtomicBool,
+    changed: Condvar,
+}
+
+impl<A: HasKey + Drop> Job<A> {
+    fn new(answer: A) -> Self
+        ensures { result.state.first ≡ answer }
+    {
+        Job {
+            state: KeyedMutex::new(answer),
+            is_done: AtomicBool::new(false),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn finish(&self) {
+        self.is_done.store(true, Release);
+        self.changed.notify_all();
+    }
+
+    /// Waits for the thread that has the job.
+    fn wait(&self) {
+        for _ in 0..LOOKS {
+            if self.is_done.load(Acquire) {
+                return;
+            }
+            hint::spin_loop();
+        }
+        loop {
+            let listener = self.changed.listen();
+            if self.is_done.load(Acquire) {
+                return;
+            }
+            listener.wait();
+        }
+    }
+}
+
+impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
+    fn of(work: F) -> Self
+        ensures { result.state.first.job.1 ≡ work }
+    {
+        let job = Seen::of(&work);
+        Job::new(Answer { job, work: Some(work), result: None })
+    }
+
+    /// Does the job, unless a thread has begun it. No lock is held meanwhile.
+    fn run(&self)
+        requires accepts { F-FnOnce.pre self.now.state.first.job.1 tt }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    {
+        let Some(work) = self.begin() else { return; };
+        self.end(work());
+        self.finish();
+    }
+
+    /// The closure, for whoever asks first.
+    fn begin(&self) -> Option<F>
+        ensures { (work : _) → result ≡ Some work → work ≡ self.now.state.first.job.1 }
+    {
+        self.state.with(
+            |state|
+                ensures same { state.new.job.1 ≡ state.old.job.1 }
+                ensures its { (work : _) → result ≡ Some work → work ≡ state.old.job.1 }
+                panics_only_if { ⊥ }
+            { state.work.take() },
+        )
+    }
+
+    fn end(&self, answer: T)
+        requires right { F-FnOnce.post self.now.state.first.job.1 tt answer }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    {
+        self.state.with(
+            move |state|
+                requires right { F-FnOnce.post state.old.job.1 tt answer }
+                requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+                ensures same { state.new.job.1 ≡ state.old.job.1 }
+                panics_only_if { ⊥ }
+            { state.result = Some(answer); },
+        )
+    }
+
+    /// The result, if there is one yet.
+    fn take(&self) -> Option<T>
+        ensures { (it : _) → result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+    {
+        self.state.with(
+            |state|
+                ensures same { state.new.job.1 ≡ state.old.job.1 }
+                ensures right { (it : _) → result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
+                panics_only_if { ⊥ }
+            { state.result.take() },
+        )
+    }
+}
+
+/// A job that a scope started. A contract sees its `Answer`, whose `job.1` is the closure.
+///
+/// Its type names that closure, so leave the type out and let the compiler find it.
+#[derive(Drop)]
+#[keyed_by(HasKey)]
+pub struct Handle<A: HasKey + Drop>(Arc<Job<A>>);
+
+impl<A: HasKey + Drop> Model for Handle<A> {
+    ghost Value = { A };
+    ghost Handle = { λ job. job.state.first };
+}
+
+impl<A: HasKey + Drop> Handle<A> {
+    /// Whether `join` would return at once.
+    pub fn is_finished(&self) -> bool {
+        self.0.is_done.load(Acquire)
+    }
+}
+
+impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
+    /// The job's result. If no thread has begun it, it runs here.
+    pub fn join(self) -> T
+        requires accepts { F-FnOnce.pre self.job.1 tt }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures { F-FnOnce.post self.job.1 tt result }
+    {
+        let job = &*self.0;
+        job.run();
+        loop {
+            job.wait();
+            if let Some(result) = job.take() {
+                return result;
+            }
+        }
+    }
+}

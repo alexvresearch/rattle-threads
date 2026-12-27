@@ -1,0 +1,77 @@
+ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Rattle.threads_loops.specs use Counted, Spans };
+ghost { from native.List use length };
+ghost { from std.List use List };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::batches::{join_parts, share};
+
+/// The result of `f` for each index from `start` up to `end`, in their order.
+pub fn map_range<U, F>(threads: usize, start: usize, end: usize, f: &F) -> Vec<U>
+where
+    U: Drop + Send,
+    F: Fn<0>(usize) -> U + Sync,
+    requires accepts { (index : _) → start ≤ index → index < end → F-Fn.pre f.now index }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { Counted (F-Fn.post f.now) start (max start end) result }
+{
+    let end = end.max(start);
+    let len = end - start;
+    if threads < 2 || len < 2 {
+        return count(start, end, f);
+    }
+    let spans = cut(start, end, share(threads, len));
+    let outputs = threads_pieces::map(threads, &spans, &|span: &(usize, usize)|
+        requires ordered { span.now.0 ≤ span.now.1 }
+        requires accepts { (index : _) → span.now.0 ≤ index → index < span.now.1 → F-Fn.pre f.now index }
+        ensures { Counted (F-Fn.post f.now) span.now.0 span.now.1 result }
+        panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+    { count(span.0, span.1, f) });
+    join_parts(outputs, len)
+}
+
+/// Calls `f` once with each index from `start` up to `end`.
+pub fn each_index<F>(threads: usize, start: usize, end: usize, f: &F)
+where
+    F: Fn<0>(usize) + Sync,
+    requires accepts { (index : _) → start ≤ index → index < end → F-Fn.pre f.now index }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (index : _) → start ≤ index → index < end → F-Fn.post f.now index tt }
+{
+    // A unit takes no space, so this vector is only a count.
+    map_range(threads, start, end, f);
+}
+
+#[inline]
+fn count<U: Drop, F: Fn<0>(usize) -> U>(start: usize, end: usize, f: &F) -> Vec<U>
+    requires ordered { start ≤ end }
+    requires accepts { (index : _) → start ≤ index → index < end → F-Fn.pre f.now index }
+    ensures { Counted (F-Fn.post f.now) start end result }
+    panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+{
+    let mut outputs = Vec::with_capacity(end - start);
+    let mut index = start;
+    while index < end {
+        outputs.push(f(index));
+        index += 1;
+    }
+    outputs
+}
+
+/// Cuts a range into spans of `width` indices. The last may be shorter.
+fn cut(start: usize, end: usize, width: usize) -> Vec<(usize, usize)>
+    requires ordered { start ≤ end }
+    requires positive { 0 < width }
+    ensures { Spans start end result }
+{
+    let mut spans = Vec::new();
+    let mut at = start;
+    while at < end {
+        let next = at + (end - at).min(width);
+        spans.push((at, next));
+        at = next;
+    }
+    spans
+}

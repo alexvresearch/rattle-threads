@@ -46,31 +46,83 @@ impl Pool {
     }
 }
 
-/// Run the callback on every input. Return all values in order or the first
-/// error in input order together with its zero-based index.
+impl Pool {
+    /// Run `f` on every item. Return all values in order or the first error
+    /// in item order together with its zero-based index.
+    #[never_panics]
+    pub fn try_map<T, U, E, F>(&self, items: &[T], f: F) -> Result<Vec<U>, (usize, E)>
+    where
+        T: Sync,
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&T) -> Result<U, E> + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires answer_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures success {
+            (values : _) → result ≡ Ok values →
+              Paired (λ it value. F-Fn.post f (record { now = it }) (Ok value)) items.now values
+        }
+        ensures failure {
+            (bad : _) → result ≡ Err bad →
+              (prefix : List U) × (rest : List (Result U E)) × (bad.0 ≡ length prefix)
+              × Paired (λ it out. F-Fn.post f (record { now = it }) out)
+                  items.now (map Ok prefix ++ (Err bad.1 ∷ rest))
+        }
+    {
+        all_or_first(threads_loops::map(self.threads, items, &f))
+    }
+
+    /// Replace the vector only if every call succeeds. Otherwise leave the
+    /// original values in place and return the lowest failing index and its error.
+    /// A successful replacement may change the vector's allocation.
+    #[never_panics]
+    pub fn try_map_in_place<T, E, F>(&self, items: &mut Vec<T>, f: F) -> Result<(), (usize, E)>
+    where
+        T: Drop + Send + Sync,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&T) -> Result<T, E> + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.old }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures success {
+            result ≡ Ok tt →
+              Paired (λ it value. F-Fn.post f (record { now = it }) (Ok value)) items.old items.new
+        }
+        ensures failure {
+            (bad : _) → result ≡ Err bad →
+              (items.new ≡ items.old)
+              × (prefix : List T) × (rest : List (Result T E)) × (bad.0 ≡ length prefix)
+              × Paired (λ it out. F-Fn.post f (record { now = it }) out)
+                  items.old (map Ok prefix ++ (Err bad.1 ∷ rest))
+        }
+    {
+        match self.try_map(items, f) {
+            Ok(values) => {
+                *items = values;
+                Ok(())
+            }
+            Err(bad) => Err(bad),
+        }
+    }
+}
+
+/// Every value, or the first error and its place.
 #[never_panics]
-pub fn try_map<T, U, E, F>(threads: usize, items: &[T], f: &F) -> Result<Vec<U>, (usize, E)>
-where
-    T: Sync,
-    U: Drop + Send,
-    E: Drop + Send,
-    F: Fn<0>(&T) -> Result<U, E> + Sync,
-    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
-    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+pub(crate) fn all_or_first<U: Drop, E: Drop>(answers: Vec<Result<U, E>>) -> Result<Vec<U>, (usize, E)>
     requires answer_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
     requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
-    ensures success {
-        (values : _) → result ≡ Ok values →
-          Paired (λ it value. F-Fn.post f.now (record { now = it }) (Ok value)) items.now values
-    }
+    ensures success { (values : _) → result ≡ Ok values → answers ≡ map Ok values }
     ensures failure {
         (bad : _) → result ≡ Err bad →
           (prefix : List U) × (rest : List (Result U E)) × (bad.0 ≡ length prefix)
-          × Paired (λ it out. F-Fn.post f.now (record { now = it }) out)
-              items.now (map Ok prefix ++ (Err bad.1 ∷ rest))
+          × (answers ≡ map Ok prefix ++ (Err bad.1 ∷ rest))
     }
 {
-    let answers = threads_pieces::map(threads, items, f);
     let mut values = Vec::with_capacity(answers.len());
     for answer in answers {
         match answer {
@@ -79,40 +131,4 @@ where
         }
     }
     Ok(values)
-}
-
-/// Replace the vector only if every callback succeeds. Otherwise leave the
-/// original values in place and return the lowest failing index and its error.
-/// A successful replacement may change the vector's allocation.
-#[never_panics]
-pub fn try_map_in_place<T, E, F>(
-    threads: usize, items: &mut Vec<T>, f: &F,
-) -> Result<(), (usize, E)>
-where
-    T: Drop + Send + Sync,
-    E: Drop + Send,
-    F: Fn<0>(&T) -> Result<T, E> + Sync,
-    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.old }
-    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
-    requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
-    requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
-    ensures success {
-        result ≡ Ok tt →
-          Paired (λ it value. F-Fn.post f.now (record { now = it }) (Ok value)) items.old items.new
-    }
-    ensures failure {
-        (bad : _) → result ≡ Err bad →
-          (items.new ≡ items.old)
-          × (prefix : List T) × (rest : List (Result T E)) × (bad.0 ≡ length prefix)
-          × Paired (λ it out. F-Fn.post f.now (record { now = it }) out)
-              items.old (map Ok prefix ++ (Err bad.1 ∷ rest))
-    }
-{
-    match try_map(threads, items, f) {
-        Ok(values) => {
-            *items = values;
-            Ok(())
-        }
-        Err(bad) => Err(bad),
-    }
 }

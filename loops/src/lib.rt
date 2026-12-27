@@ -1,0 +1,117 @@
+//! Loops that hand out their work in batches, so that a cheap callback costs little more than it
+//! does in a plain loop.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { use Rattle.threads_loops.specs as specs };
+ghost { from Rattle.threads_pieces.specs use Every, Paired };
+ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from native.List use length };
+ghost { from std.List use List, [], map as each_of };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+mod batches;
+mod owned;
+mod ranges;
+mod reducing;
+
+pub use batches::partition;
+pub use owned::map_owned;
+pub use ranges::{each_index, map_range};
+pub use reducing::map_reduce;
+
+use batches::{join_parts, share};
+
+/// The result of `f` for each item, in their order.
+pub fn map<T, U, F>(threads: usize, items: &[T], f: &F) -> Vec<U>
+where
+    T: Sync,
+    U: Drop + Send,
+    F: Fn<0>(&T) -> U + Sync,
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now result }
+{
+    if threads < 2 || items.len() < 2 {
+        return in_order(items, f);
+    }
+    let parts = partition(items, share(threads, items.len()));
+    let outputs = threads_pieces::map(threads, &parts, &|part: &&[T]|
+        requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) part.now.now }
+        ensures { Paired (λ it out. F-Fn.post f.now (record { now = it }) out) part.now.now result }
+        panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+    { in_order(*part, f) });
+    join_parts(outputs, items.len())
+}
+
+/// The same on this thread.
+#[inline]
+fn in_order<T, U: Drop, F: Fn<0>(&T) -> U>(items: &[T], f: &F) -> Vec<U>
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
+    ensures { Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now result }
+    panics_only_if { ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic) ⊎ ((it : _) × U-Drop.drop-allows this-call it panic) }
+{
+    let mut outputs = Vec::with_capacity(items.len());
+    for item in items {
+        outputs.push(f(item));
+    }
+    outputs
+}
+
+/// Calls `f` once with each item.
+pub fn each<T, F>(threads: usize, items: &[T], f: &F)
+where
+    T: Sync,
+    F: Fn<0>(&T) + Sync,
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { Every (λ it. F-Fn.post f.now (record { now = it }) tt) items.now }
+{
+    // A unit takes no space, so this vector is only a count.
+    map(threads, items, f);
+}
+
+/// Calls `f` once with each item, which it may change.
+pub fn each_mut<T, F>(threads: usize, items: &mut [T], f: &F)
+where
+    T: Send,
+    F: Fn<0>(&mut T) + Sync,
+    requires accepts { (item : _) → F-Fn.pre f.now item }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { Paired (λ before after. F-Fn.post f.now (record { old = before; new = after }) tt) items.old items.new }
+{
+    let width = share(threads, items.len());
+    each_part(threads, items, width, f)
+}
+
+/// The same, with `width` items to a batch.
+fn each_part<T, F>(threads: usize, items: &mut [T], width: usize, f: &F)
+where
+    T: Send,
+    F: Fn<0>(&mut T) + Sync,
+    requires positive { 0 < width }
+    requires accepts { (item : _) → F-Fn.pre f.now item }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { Paired (λ before after. F-Fn.post f.now (record { old = before; new = after }) tt) items.old items.new }
+{
+    threads_pieces::each_chunk(threads, items, width, &|_: usize, part: &mut [T]|
+        requires accepts { (item : _) → F-Fn.pre f.now item }
+        ensures { Paired (λ before after. F-Fn.post f.now (record { old = before; new = after }) tt) part.old part.new }
+        panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    { change(part, f) });
+}
+
+#[inline]
+fn change<T, F: Fn<0>(&mut T)>(items: &mut [T], f: &F)
+    requires accepts { (item : _) → F-Fn.pre f.now item }
+    ensures { Paired (λ before after. F-Fn.post f.now (record { old = before; new = after }) tt) items.old items.new }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    for item in items {
+        f(item);
+    }
+}

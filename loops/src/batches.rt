@@ -1,0 +1,42 @@
+ghost { from Prim.Native.Nat use min, ◌<◌ };
+ghost { from Rattle.threads_loops.specs use Partition, joined };
+ghost { from std.Path use ◌≡◌ };
+
+/// How many items to hand out at a time. One thread takes them all. Otherwise there are about eight
+/// batches for each thread, so one that gets slow items leaves the other batches to the rest.
+pub fn share(threads: usize, len: usize) -> usize
+    ensures { 0 < result }
+{
+    if threads < 2 {
+        return len.max(1);
+    }
+    (len / threads.saturating_mul(8)).max(1)
+}
+
+/// Cuts a slice into parts of `width` items. The last may be shorter.
+pub fn partition<T>(items: &[T], width: usize) -> Vec<&[T]>
+    requires positive { 0 < width }
+    ensures { Partition (λ part. part.now) width result items.now }
+{
+    let mut parts = Vec::new();
+    let mut rest = items;
+    while !rest.is_empty() {
+        let len = rest.len().min(width);
+        let (part, tail) = rest.split_at(len);
+        parts.push(part);
+        rest = tail;
+    }
+    parts
+}
+
+/// Moves the parts into one vector. `len` is how many items to make room for.
+pub fn join_parts<T: Drop>(parts: Vec<Vec<T>>, len: usize) -> Vec<T>
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { result ≡ joined parts }
+{
+    let mut all = Vec::with_capacity(len);
+    for mut part in parts {
+        all.append(&mut part);
+    }
+    all
+}

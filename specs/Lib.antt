@@ -6,13 +6,6 @@ from native.List use length, take, drop
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
 
--- Cover the entire input from left to right. Only the final chunk can be short.
-abbrev pub Partition : {T B : Type 0} → (B → List T) → ℕ → List B → List T → Type 0
-Partition read width [] items = items ≡ []
-Partition read width (part ∷ parts) items =
-    (0 < length items) × (read part ≡ take (min (length items) width) items)
-    × Partition read width parts (drop (min (length items) width) items)
-
 -- Thread the accumulator through the merge calls in input order.
 abbrev pub Fold : {A U : Type 0} → (A → U → A → Type 0) → A → List U → A → Type 0
 Fold merge seed [] result = seed ≡ result

@@ -1,0 +1,58 @@
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌
+from Rattle.threads_pieces.specs use Paired
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- The lists one after the other.
+abbrev pub joined : {T : Type 0} → List (List T) → List T
+joined [] = []
+joined (part ∷ parts) = part ++ joined parts
+
+-- The slots' lists one after the other, where the first slot holds the end.
+abbrev pub backward : {S T : Type 0} → (S → List T) → List S → List T
+backward _ [] = []
+backward items (slot ∷ slots) = backward items slots ++ items slot
+
+-- There is one output for each index from `start` up to `end`, in order, and it holds of each two.
+abbrev pub Counted : {U : Type 0} → (ℕ → U → Type 0) → (start end : ℕ) → List U → Type 0
+Counted _ start end [] = start ≡ end
+Counted post start end (output ∷ outputs) =
+    (start < end) × post start output × Counted post (start + 1) end outputs
+
+-- The spans run from `start` to `end`, with no gap, and none is empty.
+abbrev pub Spans : (start end : ℕ) → List (ℕ × ℕ) → Type 0
+Spans start end [] = start ≡ end
+Spans start end (span ∷ spans) = (span.0 ≡ start) × (span.0 < span.1) × Spans span.1 end spans
+
+-- Combine a value with each item after it, from left to right.
+abbrev pub Folded : {U : Type 0} → (U × U → U → Type 0) → U → List U → U → Type 0
+Folded _ value [] result = value ≡ result
+Folded {U} post value (item ∷ items) result =
+    (next : U) × post (value, item) next × Folded post next items result
+
+-- Combine all the items from left to right. There must be one.
+abbrev pub Total : {U : Type 0} → (U × U → U → Type 0) → List U → U → Type 0
+Total _ [] _ = ⊥
+Total post (first ∷ items) result = Folded post first items result
+
+-- With nothing yet, the values that are left need a first one.
+abbrev pub Rest : {U : Type 0} → (U × U → U → Type 0) → Option U → List U → U → Type 0
+Rest post None values result = Total post values result
+Rest post (Some value) values result = Folded post value values result
+
+-- Combine each group from left to right, and then those totals from left to right. The items keep
+-- their order, so if `post` is associative then the groups make no difference.
+abbrev pub Grouped : {U : Type 0} → (U × U → U → Type 0) → List U → U → Type 0
+Grouped {U} post items result =
+    (groups : List (List U)) × (totals : List U) × (joined groups ≡ items)
+    × Paired (Total post) groups totals × Total post totals result
+
+-- The parts are the whole list, from left to right. Only the last can be short.
+abbrev pub Partition : {T B : Type 0} → (B → List T) → ℕ → List B → List T → Type 0
+Partition read width [] items = items ≡ []
+Partition read width (part ∷ parts) items =
+    (0 < length items) × (read part ≡ take (min (length items) width) items)
+    × Partition read width parts (drop (min (length items) width) items)
+

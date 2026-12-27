@@ -5,6 +5,7 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "//crew:threads_crew",
+        "//loops:threads_loops",
         "//pieces:threads_pieces",
         "@rattle//library/std",
     ],

@@ -1,0 +1,107 @@
+from RattleGenerated.Prelude use None, Some, ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.threads_loops.crate.given {𝓁} as goal
+from Rattle.threads_loops.specs use Counted, Folded, Partition, Rest, Spans, Total, backward, joined
+from Rattle.threads_pieces.specs use Every, Paired
+from Prim.Native.Nat use ◌≤◌
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- In each loop, whatever finishes the rest finishes the whole.
+abbrev pub in_order : (generics : _) → goal.in_order-given {0} generics
+in_order generics = record {
+  loop-item = λ now. record {
+    ready : Every (λ it. generics.F-Fn.pre now.args.f.now (record { now = it })) now.item-iterator;
+    done : (tail : List generics.U.Value)
+      → Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out) now.item-iterator tail
+      → Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out) now.args.items.now
+          (now.outputs ++ tail);
+  };
+}
+
+abbrev pub change : (generics : _) → goal.change-given {0} generics
+change generics = record {
+  loop-item = λ now. record {
+    done : Paired (λ before after. generics.F-Fn.post now.args.f.now (record { old = before; new = after }) tt)
+        now.item-iterator.rest.old now.item-iterator.rest.new
+      → Paired (λ before after. generics.F-Fn.post now.args.f.now (record { old = before; new = after }) tt)
+        now.args.items.old now.args.items.new;
+  };
+}
+
+abbrev pub batches-partition : (generics : _) → goal.batches-partition-given {0} generics
+batches-partition generics = record {
+  loop-rest = λ now. record {
+    done : (tail : _) → Partition (λ part. part.now) now.width tail now.rest.now
+      → Partition (λ part. part.now) now.width (now.parts ++ tail) now.args.items.now;
+  };
+}
+
+abbrev pub batches-join_parts : (generics : _) → goal.batches-join_parts-given {0} generics
+batches-join_parts generics = record {
+  loop-part = λ now. record { whole : now.all ++ joined now.part-iterator ≡ joined now.args.parts; };
+}
+
+abbrev pub owned-move_each : (generics : _) → goal.owned-move_each-given {0} generics
+owned-move_each generics = record {
+  loop-item = λ now. record {
+    done : (tail : List generics.U.Value) → Paired (generics.F-Fn.post now.args.f.now) now.item-iterator tail
+      → Paired (generics.F-Fn.post now.args.f.now) now.args.items (now.outputs ++ tail);
+  };
+}
+
+abbrev pub owned-cut_back : (generics : _) → goal.owned-cut_back-given {0} generics
+owned-cut_back generics = record {
+  loop-items = λ now. record { whole : now.items ++ backward (λ slot. slot.0) now.slots ≡ now.args.items; };
+}
+
+abbrev pub owned-join_back : (generics : _) → goal.owned-join_back-given {0} generics
+owned-join_back generics = record {
+  loop-slots = λ now. record {
+    whole : now.all ++ backward (λ slot. slot.1) now.slots ≡ backward (λ slot. slot.1) now.args.slots;
+  };
+}
+
+abbrev pub ranges-count : (generics : _) → goal.ranges-count-given {0} generics
+ranges-count generics = record {
+  loop-index = λ now. record {
+    from : now.args.start ≤ now.index;
+    inside : now.index ≤ now.args.end;
+    done : (tail : List generics.U.Value) → Counted (generics.F-Fn.post now.args.f.now) now.index now.args.end tail
+      → Counted (generics.F-Fn.post now.args.f.now) now.args.start now.args.end (now.outputs ++ tail);
+  };
+}
+
+abbrev pub ranges-cut : goal.ranges-cut-given {0}
+ranges-cut = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.args.end;
+    done : (tail : _) → Spans now.at now.args.end tail → Spans now.args.start now.args.end (now.spans ++ tail);
+  };
+}
+
+abbrev pub reducing-total : (generics : _) → goal.reducing-total-given {0} generics
+reducing-total generics = record {
+  loop-item = λ now. record {
+    ready : Every (λ it. generics.F-Fn.pre now.args.f.now (record { now = it })) now.item-iterator;
+    done : (tail : List generics.U.Value) (result : generics.U.Value)
+      → Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out) now.item-iterator tail
+      → Folded (generics.C-Fn.post now.args.combine.now) now.total tail result
+      → (mapped : List generics.U.Value)
+        × Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out) now.args.items.now mapped
+        × Total (generics.C-Fn.post now.args.combine.now) mapped result;
+  };
+}
+
+abbrev pub reducing-combine_totals : (generics : _) → goal.reducing-combine_totals-given {0} generics
+reducing-combine_totals generics = record {
+  loop-total = λ now. record {
+    full : Every (λ it. (total : generics.U.Value) × (it ≡ Some total)) now.total-iterator;
+    none : now.all ≡ None → now.total-iterator ≡ now.args.totals;
+    done : (values : List generics.U.Value) (result : generics.U.Value)
+      → Paired (λ it value. it ≡ Some value) now.total-iterator values
+      → Rest (generics.C-Fn.post now.args.combine.now) now.all values result
+      → (all : List generics.U.Value) × Paired (λ it value. it ≡ Some value) now.args.totals all
+        × Total (generics.C-Fn.post now.args.combine.now) all result;
+  };
+}

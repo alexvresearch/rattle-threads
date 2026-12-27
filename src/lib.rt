@@ -11,13 +11,10 @@ mod fallible;
 mod batch;
 mod fold;
 mod chunks_mut;
+mod looping;
 mod weighted;
 
-pub use fallible::{try_map, try_map_in_place};
-pub use fold::fold_chunks;
-pub use chunks_mut::map_chunks_mut;
-pub use threads_crew::together;
-pub use threads_pieces::{each_chunk, map};
+pub use threads_crew::{Answer, Handle, Scope};
 
 /// A caller-inclusive budget for a group of operations on shared workers.
 #[derive(Drop)]
@@ -35,6 +32,16 @@ impl Pool {
         Self { threads: threads.max(1) }
     }
 
+    /// One thread for each processor that this one may run on, or one if the
+    /// system doesn't say. A container's processor quota isn't counted.
+    #[never_panics]
+    pub fn available() -> Self {
+        match std::thread::available_parallelism() {
+            Ok(count) => Self::new(count.get()),
+            Err(_) => Self::new(1),
+        }
+    }
+
     /// The requested budget after normalization. Worker creation can fall short.
     #[never_panics]
     pub fn threads(&self) -> usize
@@ -42,6 +49,34 @@ impl Pool {
         ensures some { 0 < result }
     {
         self.threads
+    }
+
+    /// Call `work` on this thread, and on up to `threads - 1` others at the
+    /// same time. What no other thread takes, this one runs, so the calls
+    /// always add up to `threads`.
+    #[partial]
+    #[never_panics]
+    pub fn together<F: Drop + Fn<0>() + Sync>(&self, work: F)
+        requires accepts { F-Fn.pre work tt }
+        requires never_panics { (call : _) (it : _) → F-Fn.call-allows call it tt panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { F-Fn.post work tt tt }
+    {
+        threads_crew::together(self.threads, &work)
+    }
+
+    /// Call `work` with a scope that can start jobs of any kind. Return its
+    /// result once every job is done. Jobs can borrow what outlives this call.
+    #[partial]
+    #[never_panics]
+    pub fn scope<'env, F, T>(&self, work: F) -> T
+    where
+        F: Drop + FnOnce<0>(&mut Scope<'_, 'env>) -> T,
+        requires accepts { (scope : _) → F-FnOnce.pre work scope }
+        requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
+        ensures { (scope : _) × F-FnOnce.post work scope result }
+    {
+        threads_crew::scope(self.threads, work)
     }
 
     /// Run two independent closures on this pool and return both results.

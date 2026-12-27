@@ -1,0 +1,95 @@
+ghost { from Rattle.threads_loops.specs use Folded, Grouped, Total };
+ghost { from Rattle.threads_pieces.specs use Every, Paired };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from std.List use List, [] };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::batches::{partition, share};
+
+/// Maps each item and combines the results, or gives `None` if there are no items. Each batch is
+/// combined from left to right, and then the batches are. The order never changes.
+pub fn map_reduce<T, U, F, C>(threads: usize, items: &[T], f: &F, combine: &C) -> Option<U>
+where
+    T: Sync,
+    U: Drop + Send,
+    F: Fn<0>(&T) -> U + Sync,
+    C: Fn<0>(U, U) -> U + Sync,
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures none { result ≡ None → items.now ≡ [] }
+    ensures some {
+        (total : _) → result ≡ Some total →
+          (mapped : List U) × Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now mapped
+          × Grouped (C-Fn.post combine.now) mapped total
+    }
+{
+    let parts = partition(items, share(threads, items.len()));
+    let totals = threads_pieces::map(threads, &parts, &|part: &&[T]|
+        requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) part.now.now }
+        requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+        ensures none { result ≡ None → part.now.now ≡ [] }
+        ensures some {
+            (total : _) → result ≡ Some total →
+              (mapped : List U) × Paired (λ it out. F-Fn.post f.now (record { now = it }) out) part.now.now mapped
+              × Total (C-Fn.post combine.now) mapped total
+        }
+        panics_only_if {
+            ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+            ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+            ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+        }
+    { total(*part, f, combine) });
+    combine_totals(totals, combine)
+}
+
+/// The same on this thread, as one batch.
+#[inline]
+fn total<T, U: Drop, F: Fn<0>(&T) -> U, C: Fn<0>(U, U) -> U>(items: &[T], f: &F, combine: &C) -> Option<U>
+    requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) items.now }
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    ensures none { result ≡ None → items.now ≡ [] }
+    ensures some {
+        (total : _) → result ≡ Some total →
+          (mapped : List U) × Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now mapped
+          × Total (C-Fn.post combine.now) mapped total
+    }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+        ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+        ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    let (first, rest) = items.split_first()?;
+    let mut total = f(first);
+    for item in rest {
+        total = combine(total, f(item));
+    }
+    Some(total)
+}
+
+/// Combines the batches' totals. No batch is empty, so each has one.
+fn combine_totals<U: Drop, C: Fn<0>(U, U) -> U>(totals: Vec<Option<U>>, combine: &C) -> Option<U>
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    requires full { Every (λ it. (total : U) × (it ≡ Some total)) totals }
+    ensures none { result ≡ None → totals ≡ [] }
+    ensures some {
+        (total : _) → result ≡ Some total →
+          (all : List U) × Paired (λ it value. it ≡ Some value) totals all × Total (C-Fn.post combine.now) all total
+    }
+{
+    let mut all: Option<U> = None;
+    for total in totals {
+        let Some(value) = total else { continue; };
+        all = match all {
+            Some(before) => Some(combine(before, value)),
+            None => Some(value),
+        };
+    }
+    all
+}

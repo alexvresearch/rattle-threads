@@ -1,0 +1,128 @@
+ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Rattle.threads_loops.specs use Counted, Grouped };
+ghost { from Rattle.threads_pieces.specs use Every, Paired };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from std.List use List, [] };
+ghost { from std.Path use ◌≡◌ };
+
+use std::ops::Range;
+
+use crate::Pool;
+
+impl Pool {
+    /// Return the result of `f` for each item, in item order.
+    #[never_panics]
+    pub fn map<T, U, F>(&self, items: &[T], f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&T) -> U + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Paired (λ it out. F-Fn.post f (record { now = it }) out) items.now result }
+    {
+        threads_loops::map(self.threads, items, &f)
+    }
+
+    /// Move each item into `f` once, and return the results in item order.
+    #[never_panics]
+    pub fn map_owned<T, U, F>(&self, items: Vec<T>, f: F) -> Vec<U>
+    where
+        T: Drop + Send,
+        U: Drop + Send,
+        F: Drop + Fn<0>(T) -> U + Sync,
+        requires accepts { (item : _) → F-Fn.pre f item }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Paired (F-Fn.post f) items result }
+    {
+        threads_loops::map_owned(self.threads, items, &f)
+    }
+
+    /// Return the result of `f` for each index in the range, in order. A range
+    /// that ends before it starts is empty.
+    #[never_panics]
+    pub fn map_range<U, F>(&self, range: Range<usize>, f: F) -> Vec<U>
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize) -> U + Sync,
+        requires accepts { (index : _) → range.start ≤ index → index < range.end → F-Fn.pre f index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Counted (F-Fn.post f) range.start (max range.start range.end) result }
+    {
+        threads_loops::map_range(self.threads, range.start, range.end, &f)
+    }
+
+    /// Call `f` once with each item, in any order.
+    #[never_panics]
+    pub fn each<T, F>(&self, items: &[T], f: F)
+    where
+        T: Sync,
+        F: Drop + Fn<0>(&T) + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { Every (λ it. F-Fn.post f (record { now = it }) tt) items.now }
+    {
+        threads_loops::each(self.threads, items, &f)
+    }
+
+    /// Call `f` once with each item, which it may change, in any order.
+    #[never_panics]
+    pub fn each_mut<T, F>(&self, items: &mut [T], f: F)
+    where
+        T: Send,
+        F: Drop + Fn<0>(&mut T) + Sync,
+        requires accepts { (item : _) → F-Fn.pre f item }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { Paired (λ before after. F-Fn.post f (record { old = before; new = after }) tt) items.old items.new }
+    {
+        threads_loops::each_mut(self.threads, items, &f)
+    }
+
+    /// Call `f` once with each index in the range, in any order.
+    #[never_panics]
+    pub fn each_index<F>(&self, range: Range<usize>, f: F)
+    where
+        F: Drop + Fn<0>(usize) + Sync,
+        requires accepts { (index : _) → range.start ≤ index → index < range.end → F-Fn.pre f index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { (index : _) → range.start ≤ index → index < range.end → F-Fn.post f index tt }
+    {
+        threads_loops::each_index(self.threads, range.start, range.end, &f)
+    }
+
+    /// Map each item and combine the results in item order. Return `None` for
+    /// an empty slice. The budget decides how neighbors are grouped, so use an
+    /// operation for which the grouping makes no difference.
+    #[never_panics]
+    pub fn map_reduce<T, U, F, C>(&self, items: &[T], f: F, combine: C) -> Option<U>
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&T) -> U + Sync,
+        C: Drop + Fn<0>(U, U) -> U + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.now }
+        requires combines { (arguments : _) → C-Fn.pre combine arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { ((call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → C-Drop.drop-allows call it panic → ⊥) }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures none { result ≡ None → items.now ≡ [] }
+        ensures some {
+            (total : _) → result ≡ Some total →
+              (mapped : List U) × Paired (λ it out. F-Fn.post f (record { now = it }) out) items.now mapped
+              × Grouped (C-Fn.post combine) mapped total
+        }
+    {
+        threads_loops::map_reduce(self.threads, items, &f, &combine)
+    }
+}

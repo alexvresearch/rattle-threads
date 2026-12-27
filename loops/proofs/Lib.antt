@@ -1,0 +1,408 @@
+from RattleGenerated.Prelude use None, Option, Some, ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.threads_loops.crate.needs {𝓁} as needs
+from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Rest, Spans, Total, backward, joined
+from Rattle.threads_pieces.specs use Every, Paired
+from Rattle.threads_loops.crate.proofs.Joining use
+    all-chunks, backward-append, backward-paired, counted-at, every-parts, every-span, group-parts, join-parts,
+    join-spans, no-items, paired-weaken, parts-full, push-tail, split-last, units
+from native.List use drop, length, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub mod Joining
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+
+pub in_order-f-requires : needs.in_order-f-requires-goal
+in_order-f-requires g it =
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    (subst (Every (λ item. g.F-Fn.pre it.args.f.now (record { now = item }))) first it.loop-item.invariant.ready).0
+
+pub in_order-f-allowed : needs.in_order-f-allowed-goal
+in_order-f-allowed g it = λ does. inl (_, _, does)
+
+pub in_order-loop-item-preserved : needs.in_order-loop-item-preserved-goal
+in_order-loop-item-preserved g it =
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      ready = (subst (Every (λ item. g.F-Fn.pre it.args.f.now (record { now = item }))) first
+        it.loop-item.invariant.ready).1;
+      done = λ tail later.
+        subst (Paired post it.args.items.now)
+          (sym (push-tail it.loop-item.outputs it.borrow-push.new it.f.result tail it.push.ensures.value))
+          (it.loop-item.invariant.done (it.f.result ∷ tail)
+            (subst (λ xs. Paired post xs (it.f.result ∷ tail)) (sym first) (it.f.ensures.value, later)));
+    }
+
+pub in_order-returns : needs.in_order-returns-goal
+in_order-returns g it =
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let none : it.loop-item.item-iterator ≡ [] = grind default_tactic in
+    subst (Paired post it.args.items.now) (append-nil it.loop-item.outputs)
+      (it.loop-item.invariant.done [] (subst (λ xs. Paired post xs []) (sym none) tt))
+
+pub map-map-outputs-requires-clause-accepts : needs.map-map-outputs-requires-clause-accepts-goal
+map-map-outputs-requires-clause-accepts g it =
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    every-parts (λ part. part.now) (λ item. g.F-Fn.pre it.args.f.now (record { now = item })) _ it.share.result
+      it.deref.result.now it.args.items.now (λ part ready. record { lower = record { accepts = ready; }; })
+      (rw same it.partition-parts.ensures.value) it.requires.accepts
+
+pub map-returns : needs.map-returns-goal
+map-returns g it =
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    subst (Paired post it.args.items.now) (sym it.join_parts.ensures.value)
+      (join-parts (λ part. part.now) post it.share.result it.deref.result.now it.args.items.now it.map-outputs.result
+        (rw same it.partition-parts.ensures.value)
+        (paired-weaken _ (λ part out. Paired post part.now out) it.deref.result.now it.map-outputs.result
+          (λ _ _ does. does.lower) it.map-outputs.ensures.value))
+
+pub each-returns : needs.each-returns-goal
+each-returns g it =
+    units (λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y) it.args.items.now it.map.result it.map.ensures.value
+
+pub each_part-returns : needs.each_part-returns-goal
+each_part-returns g it =
+    let post : g.T.Value → g.T.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f.now (record { old = x; new = y }) tt in
+    subst (Paired post it.args.items.old) (sym it.end-items)
+      (all-chunks post it.args.width (length it.args.items.old) it.args.items.old it.borrow-each_chunk.new
+        it.requires.positive it.borrow-each_chunk.length omega
+        (λ place inside. (it.each_chunk.ensures.value place inside).lower))
+
+pub change-f-allowed : needs.change-f-allowed-goal
+change-f-allowed g it = λ does. (_, _, does)
+
+pub change-loop-item-preserved : needs.change-loop-item-preserved-goal
+change-loop-item-preserved g it =
+    let post : g.T.Value → g.T.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f.now (record { old = x; new = y }) tt in
+    let old : it.loop-item.item-iterator.rest.old ≡ it.in-Some.field-0.old ∷ it.borrow-next.new.rest.old =
+      grind default_tactic in
+    let new : it.loop-item.item-iterator.rest.new ≡ it.in-Some.field-0.new ∷ it.borrow-next.new.rest.new =
+      grind default_tactic in
+    record {
+      done = λ later. it.loop-item.invariant.done
+        (subst (λ xs. Paired post xs it.loop-item.item-iterator.rest.new) (sym old)
+          (subst (Paired post (it.in-Some.field-0.old ∷ it.borrow-next.new.rest.old)) (sym new)
+            (it.f.ensures.value, later)));
+    }
+
+pub change-returns : needs.change-returns-goal
+change-returns g it =
+    let post : g.T.Value → g.T.Value → Type 0 =
+      λ x y. g.F-Fn.post it.args.f.now (record { old = x; new = y }) tt in
+    let old : it.loop-item.item-iterator.rest.old ≡ [] = grind default_tactic in
+    let new : it.loop-item.item-iterator.rest.new ≡ [] = grind default_tactic in
+    it.loop-item.invariant.done
+      (subst (λ xs. Paired post xs it.loop-item.item-iterator.rest.new) (sym old)
+        (subst (Paired post []) (sym new) tt))
+
+pub batches-partition-loop-rest-preserved : needs.batches-partition-loop-rest-preserved-goal
+batches-partition-loop-rest-preserved g it =
+    let rest = it.loop-rest.rest.now in
+    let width = it.args.width in
+    let part = it.split_at-part.result.0 in
+    let least : it.min-len.result ≡ min (length rest) width =
+      omega only (it.min-len.ensures.value, it.len.ensures.value) in
+    let some : 0 < length rest = grind default_tactic in
+    let first : part.now ≡ take it.min-len.result rest = grind default_tactic in
+    let back : it.split_at-part.result.1.now ≡ drop it.min-len.result rest = grind default_tactic in
+    record {
+      done = λ tail later.
+        subst (λ now. Partition (λ p. p.now) width now it.args.items.now)
+          (sym (push-tail it.loop-rest.parts it.borrow-push.new part tail it.push.ensures.value))
+          (it.loop-rest.invariant.done (part ∷ tail)
+            (some, first ∙ ap (λ n. take n rest) least,
+              subst (Partition (λ p. p.now) width tail) (back ∙ ap (λ n. drop n rest) least) later));
+    }
+
+pub batches-partition-returns : needs.batches-partition-returns-goal
+batches-partition-returns g it =
+    subst (λ now. Partition (λ p. p.now) it.args.width now it.args.items.now) (append-nil _)
+      (it.loop-rest.invariant.done [] (no-items it.loop-rest.rest.now (grind default_tactic)))
+
+pub batches-join_parts-loop-part-preserved : needs.batches-join_parts-loop-part-preserved-goal
+batches-join_parts-loop-part-preserved g it =
+    let part = it.in-Some.field-0 in
+    let first : it.loop-part.part-iterator ≡ part ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      whole = ap (λ now. now ++ joined it.borrow-next.new) it.append.ensures.elements
+        ∙ append_assoc it.loop-part.all part (joined it.borrow-next.new)
+        ∙ sym (ap (λ now. it.loop-part.all ++ joined now) first) ∙ it.loop-part.invariant.whole;
+    }
+
+pub batches-join_parts-returns : needs.batches-join_parts-returns-goal
+batches-join_parts-returns g it =
+    let none : it.loop-part.part-iterator ≡ [] = grind default_tactic in
+    sym (append-nil it.loop-part.all) ∙ sym (ap (λ now. it.loop-part.all ++ joined now) none)
+      ∙ it.loop-part.invariant.whole
+
+pub owned-move_each-f-allowed : needs.owned-move_each-f-allowed-goal
+owned-move_each-f-allowed g it = λ does. inl (_, _, does)
+
+pub owned-move_each-loop-item-preserved : needs.owned-move_each-loop-item-preserved-goal
+owned-move_each-loop-item-preserved g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      done = λ tail later.
+        subst (Paired post it.args.items)
+          (sym (push-tail it.loop-item.outputs it.borrow-push.new it.f.result tail it.push.ensures.value))
+          (it.loop-item.invariant.done (it.f.result ∷ tail)
+            (subst (λ xs. Paired post xs (it.f.result ∷ tail)) (sym first) (it.f.ensures.value, later)));
+    }
+
+pub owned-move_each-returns : needs.owned-move_each-returns-goal
+owned-move_each-returns g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let none : it.loop-item.item-iterator ≡ [] = grind default_tactic in
+    subst (Paired post it.args.items) (append-nil it.loop-item.outputs)
+      (it.loop-item.invariant.done [] (subst (λ xs. Paired post xs []) (sym none) tt))
+
+pub owned-cut_back-loop-items-init : needs.owned-cut_back-loop-items-init-goal
+owned-cut_back-loop-items-init g it = record {
+      whole = ap (λ now. it.args.items ++ backward (λ slot. slot.0) now) it.new-slots.ensures.value
+        ∙ append-nil it.args.items;
+    }
+
+pub owned-cut_back-loop-items-preserved : needs.owned-cut_back-loop-items-preserved-goal
+owned-cut_back-loop-items-preserved g it =
+    let old = it.loop-items.items in
+    let slots = it.loop-items.slots in
+    let read : List g.T.Value × List g.U.Value → List g.T.Value = λ slot. slot.0 in
+    let both : it.borrow-split_off.new ++ it.split_off.result ≡ old =
+      grind (default_tactic, take-append-drop it.keep.result old) in
+    record {
+      whole = ap (λ now. it.borrow-split_off.new ++ backward read now) it.push.ensures.value
+        ∙ ap (λ now. it.borrow-split_off.new ++ now) (backward-append read slots (it.split_off.result, it.new.result))
+        ∙ sym (append_assoc it.borrow-split_off.new it.split_off.result (backward read slots))
+        ∙ ap (λ now. now ++ backward read slots) both ∙ it.loop-items.invariant.whole;
+    }
+
+pub owned-cut_back-returns : needs.owned-cut_back-returns-goal
+owned-cut_back-returns g it =
+    let read : List g.T.Value × List g.U.Value → List g.T.Value = λ slot. slot.0 in
+    ap (backward read) it.push-2.ensures.value
+      ∙ backward-append read it.loop-items.slots (it.loop-items.items, it.new-2.result)
+      ∙ it.loop-items.invariant.whole
+
+pub owned-join_back-loop-slots-preserved : needs.owned-join_back-loop-slots-preserved-goal
+owned-join_back-loop-slots-preserved g it =
+    let slots = it.loop-slots.slots in
+    let slot = it.in-Some.field-0 in
+    let all = it.loop-slots.all in
+    let rest = it.borrow-pop.new in
+    let read : List g.T.Value × List g.U.Value → List g.U.Value = λ slot. slot.1 in
+    let split : slots ≡ rest ++ [ slot ] =
+      split-last slots slot (sym it.pop.ensures.last ∙ it.in-Some.is)
+        ∙ ap (λ now. now ++ [ slot ]) (sym it.pop.ensures.rest) in
+    record {
+      whole = ap (λ now. now ++ backward read rest) it.append.ensures.elements
+        ∙ append_assoc all slot.1 (backward read rest)
+        ∙ ap (λ now. all ++ now) (sym (backward-append read rest slot))
+        ∙ ap (λ now. all ++ backward read now) (sym split) ∙ it.loop-slots.invariant.whole;
+    }
+
+pub owned-join_back-returns : needs.owned-join_back-returns-goal
+owned-join_back-returns g it =
+    let read : List g.T.Value × List g.U.Value → List g.U.Value = λ slot. slot.1 in
+    let none = no-items it.loop-slots.slots (it.pop.ensures.some it.in-None.is) in
+    sym (append-nil it.loop-slots.all) ∙ sym (ap (λ now. it.loop-slots.all ++ backward read now) none)
+      ∙ it.loop-slots.invariant.whole
+
+pub owned-map_owned-returns : needs.owned-map_owned-returns-goal
+owned-map_owned-returns g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let Slot : Type 0 = List g.T.Value × List g.U.Value in
+    let Gives : Slot → Slot → Type 0 = λ old new. Paired post old.0 new.1 in
+    let slots : it.deref_mut.result.old ≡ it.cut_back-slots.result = grind default_tactic in
+    let kept : it.deref_mut.result.new ≡ it.borrow-deref_mut.new = grind default_tactic in
+    let ran = backward-paired post Gives (λ slot. slot.0) (λ slot. slot.1) (λ _ _ does. does)
+      it.deref_mut.result.old it.deref_mut.result.new
+      (paired-weaken _ Gives it.deref_mut.result.old it.deref_mut.result.new (λ _ _ does. does.lower)
+        it.each_part.ensures.value) in
+    let from = ap (backward (λ slot. slot.0)) slots ∙ it.cut_back-slots.ensures.value in
+    let to = ap (backward (λ slot. slot.1)) kept ∙ sym it.join_back.ensures.value in
+    subst (λ now. Paired post now it.join_back.result) from
+      (subst (Paired post (backward (λ slot. slot.0) it.deref_mut.result.old)) to ran)
+
+pub ranges-count-f-allowed : needs.ranges-count-f-allowed-goal
+ranges-count-f-allowed g it = λ does. inl (_, _, does)
+
+pub ranges-count-loop-index-preserved : needs.ranges-count-loop-index-preserved-goal
+ranges-count-loop-index-preserved g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let at = it.loop-index.invariant in
+    record {
+      from = omega only (at.from, it.index.is);
+      inside = omega only (it.loop-index-test.is, it.index.is);
+      done = λ tail later.
+        subst (Counted post it.args.start it.args.end)
+          (sym (push-tail it.loop-index.outputs it.borrow-push.new it.f.result tail it.push.ensures.value))
+          (at.done (it.f.result ∷ tail) (it.loop-index-test.is, it.f.ensures.value,
+            subst (λ n. Counted post n it.args.end tail) it.index.is later));
+    }
+
+pub ranges-count-returns : needs.ranges-count-returns-goal
+ranges-count-returns g it =
+    let at = it.loop-index.invariant in
+    subst (Counted (g.F-Fn.post it.args.f.now) it.args.start it.args.end) (append-nil it.loop-index.outputs)
+      (at.done [] (omega only (at.inside, it.loop-index-test.is)))
+
+pub ranges-cut-loop-at-preserved : needs.ranges-cut-loop-at-preserved-goal
+ranges-cut-loop-at-preserved it =
+    let at = it.loop-at.invariant in
+    let least = it.min.ensures.value in
+    record {
+      inside = omega only (it.loop-at-test.is, least, it.next.is);
+      done = λ tail later.
+        subst (Spans it.args.start it.args.end)
+          (sym (push-tail it.loop-at.spans it.borrow-push.new (it.loop-at.at, it.next.result) tail it.push.ensures.value))
+          (at.done ((it.loop-at.at, it.next.result) ∷ tail)
+            (refl, omega only (it.loop-at-test.is, least, it.next.is, it.requires.positive), later));
+    }
+
+pub ranges-cut-returns : needs.ranges-cut-returns-goal
+ranges-cut-returns it =
+    let at = it.loop-at.invariant in
+    subst (Spans it.args.start it.args.end) (append-nil it.loop-at.spans)
+      (at.done [] (omega only (at.inside, it.loop-at-test.is)))
+
+pub ranges-map_range-map-outputs-requires-clause-accepts : needs.ranges-map_range-map-outputs-requires-clause-accepts-goal
+ranges-map_range-map-outputs-requires-clause-accepts g it =
+    let same : it.deref.result.now ≡ it.cut-spans.result = grind default_tactic in
+    every-span (g.F-Fn.pre it.args.f.now) _ it.args.start it.max-end.result it.deref.result.now
+      (λ span up ready. record { lower = record { ordered = up; accepts = ready; }; })
+      (rw same it.cut-spans.ensures.value)
+      (λ index from below. it.requires.accepts index from (omega only (from, below, it.max-end.ensures.value)))
+
+pub ranges-map_range-returns : needs.ranges-map_range-returns-goal
+ranges-map_range-returns g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let same : it.deref.result.now ≡ it.cut-spans.result = grind default_tactic in
+    let end : it.max-end.result ≡ max it.args.start it.args.end = omega only it.max-end.ensures.value in
+    subst (λ n. Counted post it.args.start n it.join_parts.result) end
+      (subst (Counted post it.args.start it.max-end.result) (sym it.join_parts.ensures.value)
+        (join-spans post it.args.start it.max-end.result it.deref.result.now it.map-outputs.result
+          (rw same it.cut-spans.ensures.value)
+          (paired-weaken _ (λ span out. Counted post span.0 span.1 out) it.deref.result.now it.map-outputs.result
+            (λ _ _ does. does.lower) it.map-outputs.ensures.value)))
+
+pub ranges-each_index-returns : needs.ranges-each_index-returns-goal
+ranges-each_index-returns g it = λ index from below.
+    counted-at (g.F-Fn.post it.args.f.now) it.args.start (max it.args.start it.args.end) it.map_range.result
+      it.map_range.ensures.value index from (omega only below)
+
+pub reducing-total-f-total-allowed : needs.reducing-total-f-total-allowed-goal
+reducing-total-f-total-allowed g it = λ does. inl (_, _, does)
+
+pub reducing-total-f-allowed : needs.reducing-total-f-allowed-goal
+reducing-total-f-allowed g it = λ does. inl (_, _, does)
+
+pub reducing-total-combine-total-allowed : needs.reducing-total-combine-total-allowed-goal
+reducing-total-combine-total-allowed g it = λ does. inr (inl (_, _, does))
+
+pub reducing-total-loop-item-init : needs.reducing-total-loop-item-init-goal
+reducing-total-loop-item-init g it =
+    let pre : g.T.Value → Type 0 = λ x. g.F-Fn.pre it.args.f.now (record { now = x }) in
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let pair = it.in_ok-first.field-0 in
+    let first : it.args.items.now ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
+    let given : it.into_iter.result ≡ pair.1.now = grind default_tactic in
+    record {
+      ready = subst (Every pre) (sym given) (subst (Every pre) first it.requires.accepts).1;
+      done = λ tail result mapped folded.
+        (it.f-total.result ∷ tail,
+          subst (λ xs. Paired post xs (it.f-total.result ∷ tail)) (sym first)
+            (it.f-total.ensures.value, subst (λ xs. Paired post xs tail) given mapped),
+          folded);
+    }
+
+pub reducing-total-f-requires : needs.reducing-total-f-requires-goal
+reducing-total-f-requires g it =
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    (subst (Every (λ item. g.F-Fn.pre it.args.f.now (record { now = item }))) first it.loop-item.invariant.ready).0
+
+pub reducing-total-loop-item-preserved : needs.reducing-total-loop-item-preserved-goal
+reducing-total-loop-item-preserved g it =
+    let pre : g.T.Value → Type 0 = λ x. g.F-Fn.pre it.args.f.now (record { now = x }) in
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      ready = (subst (Every pre) first it.loop-item.invariant.ready).1;
+      done = λ tail result mapped folded.
+        it.loop-item.invariant.done (it.f.result ∷ tail) result
+          (subst (λ xs. Paired post xs (it.f.result ∷ tail)) (sym first) (it.f.ensures.value, mapped))
+          (it.combine-total.result, it.combine-total.ensures.value, folded);
+    }
+
+pub reducing-total-returns-clause-some : needs.reducing-total-returns-clause-some-goal
+reducing-total-returns-clause-some g it = λ total returned.
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let none : it.loop-item.item-iterator ≡ [] = grind default_tactic in
+    it.loop-item.invariant.done [] total (subst (λ xs. Paired post xs []) (sym none) tt) (cc only returned)
+
+pub reducing-map_reduce-map-totals-requires-clause-accepts : needs.reducing-map_reduce-map-totals-requires-clause-accepts-goal
+reducing-map_reduce-map-totals-requires-clause-accepts g it =
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    every-parts (λ part. part.now) (λ item. g.F-Fn.pre it.args.f.now (record { now = item })) _ it.share.result
+      it.deref.result.now it.args.items.now
+      (λ part ready. record { lower = record { accepts = ready; combines = it.requires.combines; }; })
+      (rw same it.partition-parts.ensures.value) it.requires.accepts
+
+pub reducing-map_reduce-combine_totals-requires-clause-full : needs.reducing-map_reduce-combine_totals-requires-clause-full-goal
+reducing-map_reduce-combine_totals-requires-clause-full g it =
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    parts-full (λ part. part.now) it.share.result it.deref.result.now it.args.items.now it.map-totals.result
+      it.share.ensures.value (rw same it.partition-parts.ensures.value)
+      (paired-weaken _ (λ part total. total ≡ None → part.now ≡ []) it.deref.result.now it.map-totals.result
+        (λ _ _ does. does.lower.none) it.map-totals.ensures.value)
+
+pub reducing-map_reduce-returns-clause-some : needs.reducing-map_reduce-returns-clause-some-goal
+reducing-map_reduce-returns-clause-some g it = λ total returned.
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f.now (record { now = x }) y in
+    let combine = g.C-Fn.post it.args.combine.now in
+    let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    let last = it.combine_totals.ensures.some total returned in
+    let groups = group-parts (λ part. part.now) post combine it.share.result it.deref.result.now it.args.items.now
+      it.map-totals.result last.0 (rw same it.partition-parts.ensures.value)
+      (paired-weaken _ _ it.deref.result.now it.map-totals.result (λ _ _ does. does.lower.some)
+        it.map-totals.ensures.value) last.1 in
+    (joined groups.0, groups.1, (groups.0, last.0, refl, groups.2, last.2))
+
+pub reducing-combine_totals-loop-total-preserved-2 : needs.reducing-combine_totals-loop-total-preserved-2-goal
+reducing-combine_totals-loop-total-preserved-2 g it =
+    let at = it.loop-total.invariant in
+    let post = g.C-Fn.post it.args.combine.now in
+    let value = it.in-Some-total.field-0 in
+    let first : it.loop-total.total-iterator ≡ Some value ∷ it.borrow-next.new = grind default_tactic in
+    record {
+      full = (subst (Every (λ now. (total : g.U.Value) × (now ≡ Some total))) first at.full).1;
+      none = λ gone. elim it.match-all.branch [
+          | inl before ↦ absurd (cc only (before.all-2-is, gone))
+          | inr before ↦ absurd (cc only (before.all-2-is, gone))
+        ];
+      done = λ values result paired rest.
+        at.done (value ∷ values) result
+          (subst (λ xs. Paired (λ now value. now ≡ Some value) xs (value ∷ values)) (sym first) (refl, paired))
+          (elim it.match-all.branch [
+            | inl before ↦ subst (λ now. Rest post now (value ∷ values) result) (sym before.in-Some-all.is)
+                (before.combine.result, before.combine.ensures.value,
+                  subst (λ now. Rest post now values result) before.all-2-is rest)
+            | inr before ↦ subst (λ now. Rest post now (value ∷ values) result) (sym before.in-None-all.is)
+                (subst (λ now. Rest post now values result) before.all-2-is rest)
+          ]);
+    }
+
+pub reducing-combine_totals-returns-clause-some : needs.reducing-combine_totals-returns-clause-some-goal
+reducing-combine_totals-returns-clause-some g it = λ total returned.
+    let post = g.C-Fn.post it.args.combine.now in
+    let none : it.loop-total.total-iterator ≡ [] = grind default_tactic in
+    it.loop-total.invariant.done [] total
+      (subst (λ xs. Paired (λ now value. now ≡ Some value) xs []) (sym none) tt)
+      (subst (λ now. Rest post now [] total) (sym returned) refl)
