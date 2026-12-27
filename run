@@ -10,6 +10,7 @@ compile() {
         with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
+            mode=$2
             set -- build --unproved -O3 --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
             for dep in core os access heap global alloc std; do
@@ -20,11 +21,13 @@ compile() {
                 "threads_pieces=$PWD/pieces/src/lib.rt,core,os,std,threads_crew" \
                 "threads_loops=$PWD/loops/src/lib.rt,core,os,std,threads_pieces" \
                 "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops" \
-                "app=$PWD/$main,core,os,std,threads"
+                "app=$PWD/$main,core,os,std,threads" >&2
+            if [ "$mode" = build ]; then exec cat "$PWD/app"; fi
             exec timeout -k 5s 120s "$PWD/app"
-        ' sh "$1"
+        ' sh "$1" "${2:-run}"
 }
 case "${1:-example}" in
+    build-workload) compile benches/workload.rt build ;;
     example) compile examples/quickstart.rt ;;
     test)
         for main in crew/tests/main.rt pieces/tests/main.rt loops/tests/main.rt tests/*.rt; do
@@ -48,5 +51,5 @@ case "${1:-example}" in
         ;;
     check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
-    *) echo 'usage: ./run [example|test|prove|check|path/to/file.rt]' >&2; exit 2 ;;
+    *) echo 'usage: ./run [example|build-workload|test|prove|check|path/to/file.rt]' >&2; exit 2 ;;
 esac

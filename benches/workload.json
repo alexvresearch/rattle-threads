@@ -1,0 +1,118 @@
+{
+  "workload": {
+    "peer": "Rust std::thread::scope",
+    "version": "rustc 1.100.1",
+    "options": "--edition=2024 -O, three reusable workers plus caller",
+    "sensors": 4,
+    "samples_per_sensor": 4194304,
+    "window_samples": 4096
+  },
+  "check": {
+    "windows": 4096,
+    "exact_integers": 16384
+  },
+  "samples": [
+    {
+      "first": "rattle",
+      "rattle_ns": 9484056,
+      "peer_ns": 2848783,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 9172641,
+      "peer_ns": 2862617,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 9364140,
+      "peer_ns": 2878409,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 9594973,
+      "peer_ns": 2853576,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 9637972,
+      "peer_ns": 2932159,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 9284140,
+      "peer_ns": 2896034,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 9408848,
+      "peer_ns": 2935575,
+      "check": {
+        "windows": 4096,
+        "exact_integers": 16384
+      }
+    }
+  ],
+  "summary_ns": {
+    "rattle": {
+      "min": 9172641,
+      "median": 9408848,
+      "max": 9637972
+    },
+    "peer": {
+      "min": 2848783,
+      "median": 2878409,
+      "max": 2935575
+    }
+  },
+  "python": "3.12.16",
+  "platform": "Linux-6.8.0-117-generic-x86_64-with-glibc2.41",
+  "binary_sha256": "429e6a00069e8bcfe1c518eb93de0c856eb7879619093cc22fbb253722a727fd",
+  "peer_binary_sha256": "745cbe32e9a680bbf22870619035aa6bc008d4954f1661180ff1d20fc3471a90",
+  "run": {
+    "date_utc": "2026-12-27",
+    "library_base": "cd58f0ae7fe71604cfecb5c83eb5a28c04afd271",
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "runner_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "host": "Apple M4 Pro",
+    "vm": "Linux aarch64, 8 vCPUs, translated linux/amd64 containers",
+    "rattle_flags": [
+      "--unproved",
+      "-O3"
+    ],
+    "blas_threads": 1,
+    "warmups_per_sample": 1,
+    "source_sha256": {
+      "run": "c103384d1e447652d3227b1d7d47d8ccf66bcf6c538a3b653cd5589090ac3168",
+      "toolchain.sh": "79ad3f88a539025ed1c8940ec0553c8cec5af037a8b5b4e997f1f2a9a2f50d37",
+      "benches/workload.rt": "948a1bdaf6bc5fd5d81e19a96857cdc17342b47f40d4fe8a33950e62f26ffceb",
+      "benches/workload.py": "fecbafb0c7ddb8ab3a1349cf50d0d663b8ddad6677cb2994115d2f2d2b1cc420",
+      "benches/measure.py": "f685da25245edaa9831afe19a54ba540aee6538661d09c90b772101d58573852",
+      "benches/workload.rs": "cf0713695d241591845f68780f8b3a3fe33b614fd75d720508171c7fe6120f51"
+    },
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a"
+  }
+}

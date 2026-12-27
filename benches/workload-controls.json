@@ -1,0 +1,87 @@
+{
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "before": {
+    "cpu.max": "max 100000",
+    "cpu.stat": "usage_usec 746169\nuser_usec 585626\nsystem_usec 160542\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+    "cpuset.cpus.effective": "0-7"
+  },
+  "after": {
+    "cpu.max": "max 100000",
+    "cpu.stat": "usage_usec 4147649\nuser_usec 3236993\nsystem_usec 910655\ncore_sched.force_idle_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+    "cpuset.cpus.effective": "0-7"
+  },
+  "samples_ns": [
+    {
+      "rt1": 34030736,
+      "rs1": 10347638,
+      "rt4": 9528931,
+      "rs4": 2866367
+    },
+    {
+      "rs4": 2809534,
+      "rt4": 9437889,
+      "rs1": 10452970,
+      "rt1": 34314236
+    },
+    {
+      "rt1": 33893029,
+      "rs1": 10090679,
+      "rt4": 9429056,
+      "rs4": 2932909
+    },
+    {
+      "rs4": 3083283,
+      "rt4": 9397682,
+      "rs1": 10174179,
+      "rt1": 34532777
+    },
+    {
+      "rt1": 34591902,
+      "rs1": 10549469,
+      "rt4": 9140557,
+      "rs4": 2860200
+    },
+    {
+      "rs4": 2839950,
+      "rt4": 9373306,
+      "rs1": 10545387,
+      "rt1": 34294569
+    },
+    {
+      "rt1": 34108360,
+      "rs1": 10462054,
+      "rt4": 9358182,
+      "rs4": 2898242
+    }
+  ],
+  "median_ns": {
+    "rt1": 34294569,
+    "rs1": 10452970,
+    "rt4": 9397682,
+    "rs4": 2866367
+  },
+  "serial_over_four": {
+    "rt": 3.6492582958223103,
+    "rs": 3.646766097990941
+  },
+  "rattle_over_rust": {
+    "1": 3.2808444872605587,
+    "4": 3.278603891267238
+  },
+  "sha256": {
+    "rt1": "c7ea00c6084adc3aff09f39d7ad26d5e5f764e48c4fb0f11ef604a9c7982293a",
+    "rs1": "d9a79ffef46c3b4799aa79c4b6d21308a7cf9b96b0ebf08ac62e0397f6bdec84",
+    "rt4": "429e6a00069e8bcfe1c518eb93de0c856eb7879619093cc22fbb253722a727fd",
+    "rs4": "745cbe32e9a680bbf22870619035aa6bc008d4954f1661180ff1d20fc3471a90"
+  },
+  "checked_per_run": 16384
+}

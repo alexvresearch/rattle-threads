@@ -1,5 +1,7 @@
 # Benchmarks
 
+See [four-channel vibration monitoring](workload.md) for a full batch comparison with Rust scoped threads.
+
 Lower is better. "New threads" uses `std::thread::scope` with one even part per thread.
 
 | Map | One thread | Pool of 4 | 4 new threads |
