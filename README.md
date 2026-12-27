@@ -81,7 +81,21 @@ rounded [1000, 1900, 1000, 1400]
 
 Run one with `./run examples/scope.rt`.
 
-@BENCH@
+## Benchmarks
+
+Four threads, against starting four new ones for each call. Lower is better.
+
+| Work | One thread | Pool of 4 | 4 new threads |
+| --- | ---: | ---: | ---: |
+| Map 1,000,000 items, almost no work | 451 µs | 352 µs | 302 µs |
+| Map 1,000,000 items, 20 steps each | 5,928 µs | 2,075 µs | 1,969 µs |
+| Map 10,000 items, 200 steps each | 1,342 µs | 397 µs | 541 µs |
+| Map 4 items, 1,000,000 steps each | 3,548 µs | 1,033 µs | 1,146 µs |
+| 1,000 times `join` of two tiny closures | | 0.24 ms | 55 ms |
+
+The pool helps most with small calls. For a million cheap items, new threads are still a
+little faster. These are the best of 15 runs in Linux x86-64 Docker under Rosetta on an
+Apple M4 Pro. [All numbers and how to run them](benches/README.md)
 
 ## Documentation
 

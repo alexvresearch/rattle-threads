@@ -16,6 +16,7 @@ into it. To use your own build of the compiler instead, set
 
 Tests, examples and benchmarks are built without proofs, and the compiler
 prints a note about it. Check the exit status of `./run prove` for the library.
+If it ends with `No space left on device`, Docker needs more free disk space.
 
 ## Where things are
 

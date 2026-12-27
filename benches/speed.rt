@@ -29,7 +29,7 @@ fn fresh(threads: usize, xs: &[u64], steps: u64) -> Vec<u64> {
             jobs.push(scope.spawn(move || part.iter().map(|x| spin(*x, steps)).collect::<Vec<u64>>()));
         }
         let mut all = Vec::with_capacity(xs.len());
-        for job in jobs { all.append(&mut job.join().unwrap()); }
+        for job in jobs { all.append(&mut job.join()); }
         all
     })
 }
