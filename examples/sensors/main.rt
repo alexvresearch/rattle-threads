@@ -1,0 +1,87 @@
+//! Check sparse and dense sensor scores and report alerts in sample order.
+use compression::snappy_frames::{Reader, Writer};
+use sparse::Sparse;
+use tensor::{Tensor, matmul_broadcast};
+use threads::Pool;
+
+fn readings() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for i in 0usize..18000 {
+        for (period, span) in [(7usize, 16usize), (17, 8), (23, 10), (89, 31)] {
+            bytes.push(if i % period == 0 { (i % span) as u8 } else { 0 });
+        }
+    }
+    bytes
+}
+
+fn round_trip(records: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::new();
+    let mut writer = Writer::new(&mut frame);
+    let mut receiver = Reader::new(records.len());
+    let Ok((id, rest)) = receiver.read(&frame, 0) else { panic!() };
+    assert!(id.is_empty() && rest.is_empty());
+    let mut decoded = Vec::new();
+    let mut at = 0usize;
+    while at < records.len() {
+        frame.truncate(0);
+        let count = writer.write(&records[at..], &mut frame).unwrap();
+        assert!(count > 0);
+        let Ok((payload, suffix)) = receiver.read(&frame, count) else { panic!() };
+        assert!(suffix.is_empty());
+        decoded.extend_from_slice(&payload);
+        at += count;
+    }
+    writer.finish();
+    assert_eq!(receiver.remaining(), 0);
+    assert_eq!(&decoded[..], records);
+    decoded
+}
+
+fn main() {
+    let bytes = round_trip(&readings());
+    let n = bytes.len() / 4;
+    assert_eq!(bytes.len(), n * 4);
+    assert!(n > 0 && n % 2 == 0);
+
+    let mut samples = Sparse::empty(0, 4);
+    for i in 0..n {
+        let mut row = Vec::new();
+        for j in 0..4 {
+            let x = bytes[i * 4 + j];
+            if x > 0 { row.push((j, x as f64)); }
+        }
+        assert_eq!(samples.push_row(&row, n * 4).unwrap(), i);
+    }
+    let gains = [1.0, -2.0, 0.5, 4.0];
+    let predicted = samples.apply(&gains).unwrap();
+    let postings = samples.to_csc();
+    let ch = postings.get_col(2).unwrap();
+    let reconstructed = postings.to_csr().apply(&gains).unwrap();
+    assert_eq!(predicted, reconstructed);
+
+    // Two batches share one column of gains. All scores are exact half-integers.
+    let data = bytes.iter().map(|b| *b as f64).collect();
+    let packed = Tensor::new(vec![2, n / 2, 4], data).unwrap();
+    let coef = Tensor::new(vec![1, 4, 1], gains.to_vec()).unwrap();
+    let scores = matmul_broadcast(&packed, &coef, 2).unwrap();
+    assert_eq!(scores.data(), &predicted[..]);
+    let trans = packed.swap_view(1, 2).unwrap();
+    for &(row, v) in ch {
+        assert_eq!(trans.get(&[row / (n / 2), 2, row % (n / 2)]), Some(v));
+    }
+
+    let indexed: Vec<_> = predicted.iter().enumerate().map(|(i, p)| (i, *p)).collect();
+    println!("channels|{}|{}|{}", bytes.len(), samples.count(), ch.len());
+    let threshold = 80.0;
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::new(workers);
+        let alerts = pool.filter_map(&indexed, |row: &(usize, f64)| {
+            if row.1 >= threshold { Some(*row) } else { None }
+        });
+        let first = pool.find_index(&predicted, |score: &f64| *score >= threshold);
+        assert_eq!(first, alerts.first().map(|row| row.0));
+        for (i, p) in alerts {
+            println!("alert|{}|{}|{:.1}", workers, i, p);
+        }
+    }
+}

@@ -83,6 +83,10 @@ rounded [1000, 1900, 1000, 1400]
 
 Run one with `./run examples/scope.rt`.
 
+On main, the [sensor example](examples/sensors/README.md) uses four local libraries to
+decode readings, compare sparse and dense scores, and list alerts in sample
+order. It has its own runner.
+
 ## Benchmarks
 
 Four threads, against starting four new ones for each call. Lower is better.
