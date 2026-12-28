@@ -29,26 +29,40 @@ fn invoice(pool: &Pool, len: usize) {
     let prices: Vec<_> = (0usize..len + 2).collect();
     let counts: Vec<_> = (0usize..len + 3).map(|i| (i % 11) as u8).collect();
     let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
-    let drops = AtomicUsize::new(0);
+    let drops: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
     {
         let result = pool.zip_map(&prices[1..len + 1], &counts[2..len + 2], |price: &usize, count: &u8| {
             calls[*price - 1].fetch_add(1, Relaxed);
-            Line(*price * (*count as usize), &drops)
+            Line(*price * (*count as usize), &drops[*price - 1])
         });
         let Ok(lines) = result else { panic!("equal lengths"); };
         assert_eq!(lines.len(), len);
         for i in 0usize..len {
             assert_eq!(lines[i].0, prices[i + 1] * (counts[i + 2] as usize));
             assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(drops[i].load(Relaxed), 0);
         }
-        assert_eq!(drops.load(Relaxed), 0);
     }
-    assert_eq!(drops.load(Relaxed), len);
+    for count in &drops {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+}
+
+fn nested(pool: &Pool) {
+    let prices = [10usize, 20, 30, 40];
+    let orders = [[1u8, 2, 3, 4], [0, 1, 1, 0], [5, 0, 0, 1]];
+    let totals = pool.map(&orders, |counts: &[u8; 4]| {
+        let Ok(lines) = pool.zip_map(&prices, counts, |a: &usize, b: &u8| *a * (*b as usize))
+            else { panic!("equal lengths"); };
+        lines.iter().sum::<usize>()
+    });
+    assert_eq!(totals, vec![300, 50, 90]);
 }
 
 fn main() {
     for budget in [0usize, 1, 2, 4, 8] {
         let pool = Pool::new(budget);
+        nested(&pool);
         mismatch(&pool, &[3, 4], &[2]);
         mismatch(&pool, &[3], &[2, 5]);
         mismatch(&pool, &[], &[2]);

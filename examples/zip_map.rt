@@ -1,0 +1,22 @@
+//! Quote each print batch at the rate of the press assigned to it.
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::new(3);
+    let pages = [48usize, 6, 10, 14, 7, 2, 3];
+    let batches = pool.weighted_chunks(&pages).unwrap();
+    let cents_per_page = [3u8, 4, 5];
+    let quotes = pool.zip_map(&batches, &cents_per_page, |batch: &(usize, usize), rate: &u8| {
+        let count: usize = pages[batch.0..batch.1].iter().sum();
+        (count, count * (*rate as usize))
+    });
+    match quotes {
+        Ok(rows) => {
+            assert_eq!(rows, vec![(48, 144), (30, 120), (12, 60)]);
+            for (count, cents) in rows {
+                println!("{count} pages for {cents} cents");
+            }
+        }
+        Err(lengths) => println!("{} batches but {} rates", lengths.left, lengths.right),
+    }
+}

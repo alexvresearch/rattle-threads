@@ -47,7 +47,7 @@ impl Pool {
         if left.len() != right.len() {
             return Err(LengthMismatch { left: left.len(), right: right.len() });
         }
-        Ok(threads_loops::map_range(self.threads, 0, left.len(), &|i: usize|
+        Ok(self.map_range(0..left.len(), |i: usize|
             requires bounds { (i < length left.now) × (i < length right.now) }
             requires ready {
                 (a : _) (b : _) → get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b →

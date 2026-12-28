@@ -48,11 +48,14 @@ The input remains borrowed. As with `map`, the proof establishes the result
 on return under the callback and drop preconditions. It does not establish
 termination or track callback side effects.
 
-For `zip_map`, the callback must accept each corresponding pair only when
-the lengths match. Calls may run in any order. The proof relates each output
-to its input pair and checks both lengths on error. Like `map_range`, it
-uses shared workers and has no proof of termination. The [tests](tests/zip_map.rt)
-count calls and drops, including zero calls on a mismatch.
+The [print example](examples/zip_map.rt) uses `zip_map` to pair weighted
+batches with rates. `zip_map` checks lengths before calling `map_range`,
+so parallel results go directly into the final vector. The callback must
+accept corresponding pairs only when the lengths match. Calls may run
+in any order. The proof relates each output to its input pair and checks
+both lengths on error. Like `map_range`, `zip_map` uses shared workers and
+has no proof of termination. The [tests](tests/zip_map.rt) count calls and
+drops per index and check for zero calls on a mismatch.
 
 `map_reduce` groups neighbors, and the budget decides how. If `(a + b) + c` isn't
 `a + (b + c)`, as with floats, then the result can depend on the budget. Use `fold_chunks`

@@ -79,6 +79,7 @@ rounded [1000, 1900, 1000, 1400]
 | [fold_chunks.rt](examples/fold_chunks.rt), [map_chunks_mut.rt](examples/map_chunks_mut.rt) | The longest outage in a log, and clipped pixels |
 | [generate.rt](examples/generate.rt) (main, unreleased) | Making a vector of overlapping sample windows |
 | [fill_by_index.rt](examples/fill_by_index.rt) (main, unreleased) | Pricing two orders in the same output buffer |
+| [zip_map.rt](examples/zip_map.rt) (main, unreleased) | Pricing weighted print batches at different rates |
 | [weighted_chunks.rt](examples/weighted_chunks.rt) | Fair shares for rows of uneven cost |
 | [nested_products.rt](examples/nested_products.rt) | A parallel loop inside two parallel jobs |
 

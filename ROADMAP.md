@@ -44,7 +44,7 @@ It does not enforce a process limit.
 
 `Pool::generate` writes directly into a fresh vector for indices starting
 at zero. The result needs no initial values. The parallel paths of
-`Pool::map` and `Pool::map_range` use this same storage.
+`Pool::map`, `Pool::map_range` and `Pool::zip_map` use this same storage.
 
 `Pool::fill_by_index` writes directly into an initialized output slice. Use it when
 you can reuse storage for the results of an indexed loop.
