@@ -27,7 +27,7 @@ impl Pool {
                 items.now decisions × (result ≡ kept decisions)
         }
     {
-        compact(threads_loops::map(self.threads, items, &f))
+        compact(self.map(items, &f))
     }
 
     /// Move matching items into a new vector in order. The shared workers
@@ -47,7 +47,7 @@ impl Pool {
             × (result ≡ selected items votes) × (length result ≡ matches votes) × (length result ≤ length items)
         }
     {
-        let votes = threads_loops::map(self.threads, &items, &keep);
+        let votes = self.map(&items, &keep);
         gather(items, &votes)
     }
 }
@@ -57,7 +57,7 @@ fn compact<U: Drop>(decisions: Vec<Option<U>>) -> Vec<U>
     requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
     ensures { result ≡ kept decisions }
 {
-    let mut values = Vec::new();
+    let mut values = Vec::with_capacity(kept_count(&decisions));
     for decision in decisions {
         emit(&mut values, decision);
     }
@@ -114,4 +114,32 @@ fn choose<T: Drop>(item: T, keep: bool) -> Option<T>
     ensures { result ≡ cond keep (Some item) None }
 {
     if keep { Some(item) } else { None }
+}
+
+// Count from the stored decisions so the callback never needs a second pass.
+#[never_panics]
+fn kept_count<U>(decisions: &[Option<U>]) -> usize
+    ensures exact { result ≡ length (kept decisions.now) }
+    ensures bound { result ≤ length decisions.now }
+{
+    let mut rest = decisions;
+    let mut count = 0usize;
+    while !rest.is_empty() {
+        let (head, tail) = rest.split_first().unwrap();
+        count += contribution(head);
+        rest = tail;
+    }
+    count
+}
+
+#[inline]
+#[never_panics]
+fn contribution<U>(decision: &Option<U>) -> usize
+    ensures exact { result ≡ length (emitted decision.now) }
+    ensures bound { result ≤ 1 }
+{
+    match decision.as_ref() {
+        Some(_) => 1,
+        None => 0,
+    }
 }

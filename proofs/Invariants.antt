@@ -213,3 +213,12 @@ filter-gather g = record {
     all : now.values ++ selected now.item-iterator now.rest.now ≡ selected now.args.items now.args.votes.now;
   };
 }
+
+abbrev pub filter-kept_count : (g : _) → goal.filter-kept_count-given {0} g
+filter-kept_count g = record {
+  loop-rest-measure = λ now. length now.rest;
+  loop-rest = λ now. record {
+    room : now.count + length now.rest.now ≤ length now.args.decisions.now;
+    exact : now.count + length (kept now.rest.now) ≡ length (kept now.args.decisions.now);
+  };
+}

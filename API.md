@@ -42,8 +42,11 @@ and moves the selected items into it. The input storage stays live during
 collection. The allocator may provide more capacity than requested.
 
 Use [`filter_map`](examples/filter_map.rt) when skipped items are expected.
-Callbacks can run in any order. The pool maps to an ordered vector of
-optional values, then the caller moves the matches into a new vector.
+Callbacks can run in any order. As with `filter_owned`, parallel workers
+write directly into one ordered vector of decisions. The caller counts
+the `Some` entries, requests that many slots for the result and moves
+the matches into it. This adds a scan of the decisions without repeating
+the callback. The allocator can provide extra capacity.
 The input remains borrowed. As with `map`, the proof establishes the result
 on return under the callback and drop preconditions. It does not establish
 termination or track callback side effects.

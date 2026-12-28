@@ -35,9 +35,31 @@ fn compare(pool: &Pool, len: usize, step: usize) {
     }
 }
 
+fn batches(pool: &Pool) {
+    let items: Vec<_> = (0usize..1027).collect();
+    let batches = pool.map(&[0usize, 1, 2, 19], |stride: &usize| {
+        pool.filter_map(&items, |value: &usize| {
+            if *stride != 0 && *value % *stride == 0 { Some(*value) } else { None }
+        })
+    });
+    for i in 0usize..4 {
+        let stride = [0usize, 1, 2, 19][i];
+        let mut expected = Vec::new();
+        for value in 0usize..items.len() {
+            if stride != 0 && value % stride == 0 {
+                expected.push(value);
+            }
+        }
+        assert_eq!(batches[i], expected);
+        let reserved = Vec::<usize>::with_capacity(expected.len());
+        assert_eq!(batches[i].capacity(), reserved.capacity());
+    }
+}
+
 fn main() {
     for budget in [0usize, 1, 2, 4, 8] {
         let pool = Pool::new(budget);
+        batches(&pool);
         let items = [3usize, 4, 3, 6, 1];
         let kept = pool.filter_map(&items, |x: &usize| {
             if *x % 2 == 1 { Some(*x * 10) } else { None }

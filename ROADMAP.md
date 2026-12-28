@@ -36,8 +36,9 @@ keeps the original balances if any deduction fails.
 `find_index`, `any` and `all` skip windows after a decisive result.
 The [search example](examples/search.rt) finds the first high sample.
 
-`Pool::filter_map` makes a decision per item on the shared pool and collects
-the matches in order on the caller.
+`Pool::filter_map` and `Pool::filter_owned` write parallel decisions into
+one vector. The caller counts matches, requests space for exactly that
+many items and collects them in order.
 
 `Pool::for_callers` plans shared helper capacity for a known number of callers.
 It does not enforce a process limit.

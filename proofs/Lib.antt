@@ -1,4 +1,4 @@
-from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
@@ -856,3 +856,15 @@ looping-impl-Pool-map_range-returns g it =
         (fresh.shifted post start 0 it.len.result it.generate.result
           (counted-post _ (λ i y. post (start + i) y) 0 it.len.result it.generate.result
             it.generate.ensures.value (λ i y witness. witness.lower))))
+
+kept-step : {U : Type 0} (head : Option U) (rest : List (Option U))
+    → length (kept (head ∷ rest)) ≡ length (emitted head) + length (kept rest)
+kept-step None rest = omega
+kept-step (Some _) rest = omega
+
+pub filter-kept_count-loop-rest-preserved : needs.filter-kept_count-loop-rest-preserved-goal
+filter-kept_count-loop-rest-preserved g it =
+    let pair = it.unwrap-head.result in
+    let first : it.loop-rest.rest.now ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
+    let step = ap (λ ds. length (kept ds)) first ∙ kept-step pair.0.now pair.1.now in
+    record { room = grind default_tactic; exact = grind default_tactic; }
