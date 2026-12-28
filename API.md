@@ -29,6 +29,11 @@ passed by value. No call returns before all its work is done.
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
 
+On main, `Pool::map` and `Pool::map_range` write parallel results directly
+into the final vector. Callbacks can run in any order. For `start..end`,
+output position `i` holds the result for `start + i`. Both methods keep
+the serial loop with a budget of one or fewer than two results.
+
 Use [`filter_owned`](examples/filter_owned.rt) to keep the original values
 without cloning. Items must implement `Sync` and `Drop`. Workers borrow
 the items and return one boolean per input. Calls can finish in any order.

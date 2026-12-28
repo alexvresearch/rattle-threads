@@ -46,6 +46,7 @@ integer overflow and panics.
 | Part | What is proved |
 | --- | --- |
 | `for_callers` | Rejects exactly zero callers and caller counts above the budget. Otherwise callers plus the requested helpers equal the budget. The calculation terminates. |
+| `map` and `map_range` | [The proofs](proofs/Fresh.antt) pair each borrowed input with its result and translate local positions to absolute range indices. [Tests](tests/direct_maps.rt) check visits, drops, nesting and ranges ending at `usize::MAX`. |
 | `generate` | The [slot proof](proofs/Fresh.antt) establishes that every slot is full before conversion and that each returned element satisfies its index's callback contract. [Tests](tests/generate.rt) count visits and drops. |
 | [Loops](loops/specs/Lib.antt) | There is one result for each item or index, in order, and it is what the callback gave for that one |
 | Batches that skip later windows | Each successful result belongs to its job. On failure, `FirstError` gives a successful prefix and the indexed job's error. [Tests](tests/try_join_all_until_error.rt) check completion of the active window and drops of skipped captures. |

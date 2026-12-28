@@ -821,3 +821,38 @@ looping-impl-Pool-2-generate-returns g it =
         (counted-post _ (fresh.Wrote post) 0 n it.borrow.new
           it.fill_by_index.ensures.value (λ i slot witness. witness.lower))
         (sym same ∙ it.into_vec.ensures.value))
+
+pub looping-impl-Pool-map-closure-1-Fn-call-f-allowed : needs.looping-impl-Pool-map-closure-1-Fn-call-f-allowed-goal
+looping-impl-Pool-map-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+pub looping-impl-Pool-map-generate-requires-clause-accepts :
+    needs.looping-impl-Pool-map-generate-requires-clause-accepts-goal
+looping-impl-Pool-map-generate-requires-clause-accepts g it = λ i inside.
+    let pre : g.T.Value → Type 0 = λ x. g.F-Fn.pre it.args.f (record { now = x }) in
+    record { lower = record {
+      inside = grind default_tactic;
+      ready = fresh.ready pre it.args.items.now it.requires.accepts i;
+    }; }
+
+pub looping-impl-Pool-map-returns : needs.looping-impl-Pool-map-returns-goal
+looping-impl-Pool-map-returns g it =
+    let post : g.T.Value → g.U.Value → Type 0 = λ x y. g.F-Fn.post it.args.f (record { now = x }) y in
+    fresh.paired post _ it.args.items.now it.generate.result 0 it.len-2.result
+      (grind default_tactic) it.generate.ensures.value (λ i x y at here.
+        let shift : i ≡ 0 + i = omega in
+        here.lower x (subst (λ j. get_elem? it.args.items.now j ≡ Some x) shift at))
+
+pub looping-impl-Pool-map_range-closure-1-Fn-call-f-allowed :
+    needs.looping-impl-Pool-map_range-closure-1-Fn-call-f-allowed-goal
+looping-impl-Pool-map_range-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+pub looping-impl-Pool-map_range-returns : needs.looping-impl-Pool-map_range-returns-goal
+looping-impl-Pool-map_range-returns g it =
+    let post = g.F-Fn.post it.args.f in
+    let start = it.args.range.start in
+    let end : start + it.len.result ≡ max start it.args.range.end = grind default_tactic in
+    subst (λ n. Counted post start n it.generate.result) end
+      (subst (λ i. Counted post i (start + it.len.result) it.generate.result) (omega)
+        (fresh.shifted post start 0 it.len.result it.generate.result
+          (counted-post _ (λ i y. post (start + i) y) 0 it.len.result it.generate.result
+            it.generate.ensures.value (λ i y witness. witness.lower))))

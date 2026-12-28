@@ -2,9 +2,10 @@ mod Fresh where
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
 from Rattle.threads_loops.specs use Counted
 from RattleGenerated.Prelude use None, Option, Some
-from native.List use get_elem?
+from Rattle.threads_pieces.specs use Every, Paired
+from native.List use get_elem?, length
 from std.List use List, [], map, ◌∷◌
-from std.Path use subst, ◌≡◌
+from std.Path use refl, subst, ◌≡◌
 
 abbrev pub Wrote : {U : Type 0} → (ℕ → U → Type 0) → ℕ → Option U → Type 0
 Wrote {U} post i slot = (value : U) × (slot ≡ Some value) × post i value
@@ -25,3 +26,32 @@ ordered P start end (_ ∷ _) [] _ bad = absurd (cc only bad)
 ordered P start end (slot ∷ slots) (value ∷ values) (bounds, here, rest) same =
     (bounds, subst (P start) (cc only (here.1, same)) here.2,
       ordered P (start + 1) end slots values rest (cc only same))
+
+-- Translating a range preserves the result at every absolute index.
+pub shifted : {U : Type 0} (P : ℕ → U → Type 0) (offset first end : ℕ) (ys : List U)
+    → Counted (λ i y. P (offset + i) y) first end ys
+    → Counted P (offset + first) (offset + end) ys
+shifted P offset first end [] same = omega only same
+shifted P offset first end (y ∷ ys) (inside, here, more) =
+    (omega only inside, here, subst (λ i. Counted P i (offset + end) ys) omega
+      (shifted P offset (first + 1) end ys more))
+
+pub ready : {T : Type 0} (P : T → Type 0) (xs : List T) → Every P xs
+    → (i : ℕ) (x : T) → get_elem? xs i ≡ Some x → P x
+ready P [] _ i x at = absurd (cc only at)
+ready P (_ ∷ _) (here, _) zero x at = subst P (cc only at) here
+ready P (_ ∷ xs) (_, more) (suc i) x at = ready P xs more i x at
+
+-- As each result is consumed, advance the lookup into the original slice.
+pub paired : {T U : Type 0} (P : T → U → Type 0) (Q : ℕ → U → Type 0)
+    (xs : List T) (ys : List U) (first end : ℕ)
+    → first + length xs ≡ end → Counted Q first end ys
+    → ((i : ℕ) (x : T) (y : U) → get_elem? xs i ≡ Some x → Q (first + i) y → P x y)
+    → Paired P xs ys
+paired P Q [] [] first end size done each = tt
+paired P Q [] (_ ∷ _) first end size (inside, _, _) each = absurd (omega only (size, inside))
+paired P Q (_ ∷ _) [] first end size same each = absurd (omega only (size, same))
+paired P Q (x ∷ xs) (y ∷ ys) first end size (_, here, more) each =
+    (each 0 x y refl (subst (λ i. Q i y) omega here),
+      paired P Q xs ys (first + 1) end (omega only size) more λ i a b at value.
+        each (suc i) a b at (subst (λ j. Q j b) omega value))

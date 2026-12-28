@@ -1,10 +1,10 @@
-ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use max, ◌^◌, ◌+◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_loops.specs use Counted, Grouped };
 ghost { from Rattle.threads_pieces.specs use Every, Paired };
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleGenerated.Prelude use None, Some, usize_bits };
 ghost { from std.List use List, [] };
 ghost { from std.Path use ◌≡◌ };
-ghost { from native.List use length };
+ghost { from native.List use get_elem?, length };
 
 use std::ops::Range;
 
@@ -25,7 +25,19 @@ impl Pool {
         requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         ensures { Paired (λ it out. F-Fn.post f (record { now = it }) out) items.now result }
     {
-        threads_loops::map(self.threads, items, &f)
+        if self.threads < 2 || items.len() < 2 {
+            return threads_loops::map(self.threads, items, &f);
+        }
+        self.generate(items.len(), |i: usize|
+            requires inside { i < length items.now }
+            requires ready {
+                (item : _) → get_elem? items.now i ≡ Some item → F-Fn.pre f.now (record { now = item })
+            }
+            ensures {
+                (item : _) → get_elem? items.now i ≡ Some item → F-Fn.post f.now (record { now = item }) result
+            }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        { f(&items[i]) })
     }
 
     /// Move each item into `f` once, and return the results in item order.
@@ -60,7 +72,17 @@ impl Pool {
         requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         ensures { Counted (F-Fn.post f) range.start (max range.start range.end) result }
     {
-        threads_loops::map_range(self.threads, range.start, range.end, &f)
+        let start = range.start;
+        let len = range.end.max(start) - start;
+        if self.threads < 2 || len < 2 {
+            return threads_loops::map_range(self.threads, start, range.end, &f);
+        }
+        self.generate(len, |i: usize|
+            requires inside { start.now + i < 2 ^ usize_bits }
+            requires ready { F-Fn.pre f.now (start.now + i) }
+            ensures { F-Fn.post f.now (start.now + i) result }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        { f(start + i) })
     }
 
     /// Replace each output[i] with f(i), writing directly into the supplied slice.

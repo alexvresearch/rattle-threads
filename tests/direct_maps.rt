@@ -1,0 +1,61 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Row<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Row<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, n: usize) {
+    let end = usize::MAX;
+    let start = end - n;
+    let mut input = Vec::new();
+    let mut visits = Vec::new();
+    for i in 0..n {
+        input.push(end - i);
+        visits.push(AtomicUsize::new(0));
+    }
+    let drops = AtomicUsize::new(0);
+    {
+        let range = pool.map_range(start..end, |i: usize| {
+            visits[i - start].fetch_add(1, Relaxed);
+            Row(i, &drops)
+        });
+        assert_eq!(range.len(), n);
+        for i in 0..n {
+            assert_eq!(range[i].0, start + i);
+            assert_eq!(visits[i].load(Relaxed), 1);
+        }
+        let rows = pool.map(&input, |value: &usize| {
+            visits[end - *value].fetch_add(1, Relaxed);
+            Row(*value, &drops)
+        });
+        assert_eq!(rows.len(), n);
+        for i in 0..n {
+            assert_eq!(rows[i].0, end - i);
+            assert_eq!(input[i], end - i);
+            assert_eq!(visits[i].load(Relaxed), 2);
+        }
+        assert_eq!(drops.load(Relaxed), 0);
+    }
+    assert_eq!(drops.load(Relaxed), n * 2);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        for n in [0usize, 1, 2, 31, 32, 33, 1027] {
+            check(&pool, n);
+        }
+        let empty = pool.map_range(usize::MAX..0, |i: usize| i);
+        assert!(empty.is_empty());
+        let rows = pool.map(&[3usize, 7, 11], |start: &usize| {
+            pool.map_range(*start..*start + 3, |i: usize| 2 * i)
+        });
+        assert_eq!(rows, vec![vec![6, 8, 10], vec![14, 16, 18], vec![22, 24, 26]]);
+        println!("budget {budget} borrowed and range maps ok");
+    }
+}
