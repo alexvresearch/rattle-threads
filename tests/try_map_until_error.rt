@@ -1,0 +1,95 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Tracked<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, len: usize, first: usize) {
+    let input: Vec<_> = (0usize..len + 2).collect();
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let delay = AtomicUsize::new(0);
+    let failed = first < len;
+    let width = if pool.threads() == 1 { 1usize } else { 1024 };
+    let end = if failed { ((first / width + 1) * width).min(len) } else { len };
+    {
+        let mapped = pool.try_map_until_error(&input[1..len + 1], |item: &usize| {
+            let i = *item - 1;
+            calls[i].fetch_add(1, Relaxed);
+            let answer = Tracked(i * 3, &drops[i]);
+            if i == first {
+                for _ in 0usize..1024 {
+                    delay.fetch_add(1, Relaxed);
+                }
+            }
+            if i == first || i == first + 513 { Err(answer) } else { Ok(answer) }
+        });
+        assert_eq!(delay.load(Relaxed), if failed { 1024 } else { 0 });
+        for i in 0usize..len {
+            assert_eq!(calls[i].load(Relaxed), if i < end { 1 } else { 0 });
+            let discarded = failed && i < end && i != first;
+            assert_eq!(drops[i].load(Relaxed), if discarded { 1 } else { 0 });
+        }
+        match mapped {
+            Ok(values) => {
+                assert!(!failed);
+                assert_eq!(values.len(), len);
+                for i in 0usize..len {
+                    assert_eq!(values[i].0, i * 3);
+                }
+            }
+            Err((i, error)) => {
+                assert!(failed);
+                assert_eq!(i, first);
+                assert_eq!(error.0, first * 3);
+            }
+        }
+    }
+    for i in 0usize..len {
+        assert_eq!(drops[i].load(Relaxed), if i < end { 1 } else { 0 });
+    }
+}
+
+fn replace(pool: &Pool, first: usize) {
+    let old = AtomicUsize::new(0);
+    let new = AtomicUsize::new(0);
+    let calls = AtomicUsize::new(0);
+    let len = 2061usize;
+    let failed = first < len;
+    let width = if pool.threads() == 1 { 1usize } else { 1024 };
+    let end = if failed { ((first / width + 1) * width).min(len) } else { len };
+    {
+        let mut items: Vec<_> = (0usize..len).map(|i| Tracked(i, &old)).collect();
+        let result = pool.try_map_in_place_until_error(&mut items, |item: &Tracked<'_>| {
+            calls.fetch_add(1, Relaxed);
+            if item.0 == first { Err(first) } else { Ok(Tracked(item.0 + 1, &new)) }
+        });
+        assert_eq!(result, if failed { Err((first, first)) } else { Ok(()) });
+        assert_eq!(calls.load(Relaxed), end);
+        assert_eq!(old.load(Relaxed), if failed { 0 } else { len });
+        assert_eq!(new.load(Relaxed), if failed { end - 1 } else { 0 });
+        for i in 0usize..len {
+            assert_eq!(items[i].0, if failed { i } else { i + 1 });
+        }
+    }
+    assert_eq!(old.load(Relaxed), len);
+    assert_eq!(new.load(Relaxed), if failed { end - 1 } else { len });
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        check(&pool, 0, 0);
+        check(&pool, 1, 0);
+        for first in [0usize, 7, 1023, 1024, 2059, 2061] {
+            check(&pool, 2061, first);
+            replace(&pool, first);
+        }
+        println!("budget {budget} ordered errors, skipped work, rollback and drops ok");
+    }
+}

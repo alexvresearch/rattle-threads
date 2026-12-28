@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
+from Rattle.threads.specs use FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -132,5 +132,40 @@ search-search g = record {
         now.args.target now.index (pending ++ now.tail.now) result →
       First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
         now.args.target 0 now.args.items.now result;
+  };
+}
+
+-- Completed values are a successful prefix. Finishing the remainder
+-- either extends that prefix or identifies the first failing input.
+abbrev pub early-impl-Pool-try_map_until_error : (g : _) → goal.early-impl-Pool-try_map_until_error-given {0} g
+early-impl-Pool-try_map_until_error g = record {
+  loop-rest = λ now. record {
+    ready : Every (λ item. g.F-Fn.pre now.args.f (record { now = item })) now.rest.now;
+    success : (more : List g.U.Value) →
+      Paired (λ item value. g.F-Fn.post now.args.f (record { now = item }) (Ok value))
+        now.rest.now more →
+      Paired (λ item value. g.F-Fn.post now.args.f (record { now = item }) (Ok value))
+        now.args.items.now (now.values ++ more);
+    failure : (bad : _) →
+      FirstError (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
+        (length now.values) now.rest.now bad →
+      FirstError (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
+        0 now.args.items.now bad;
+  };
+  loop-answer = λ now. record {
+    pending : List g.T.Value;
+    paired : Paired (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
+        pending now.answer-iterator;
+    ready : Every (λ item. g.F-Fn.pre now.args.f (record { now = item })) now.tail.now;
+    success : (more : List g.U.Value) →
+      Paired (λ item value. g.F-Fn.post now.args.f (record { now = item }) (Ok value))
+        (pending ++ now.tail.now) more →
+      Paired (λ item value. g.F-Fn.post now.args.f (record { now = item }) (Ok value))
+        now.args.items.now (now.values ++ more);
+    failure : (bad : _) →
+      FirstError (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
+        (length now.values) (pending ++ now.tail.now) bad →
+      FirstError (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
+        0 now.args.items.now bad;
   };
 }

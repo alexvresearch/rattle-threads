@@ -98,7 +98,22 @@ the closure, so leave the type out.
 | `try_map(&items, f)` | The same, for each item. |
 | `try_map_in_place(&mut items, f)` | Replaces a `Vec` if every call succeeds. On an error it leaves the vector as it was. |
 
-All work runs even after an error, and the error is the one with the lowest index.
+The calls above run all work even after an error. The lowest index wins.
+
+### Skip later windows on error (main, unreleased)
+
+| Call | Result |
+| --- | --- |
+| `try_map_until_error(&items, f)` | `Ok(values)` in input order or `Err((index, error))` for the lowest failing index in the slice. Empty input gives an empty vector. |
+| `try_map_in_place_until_error(&mut items, f)` | `Ok(())` after replacing the entire vector or the same indexed error with the vector unchanged. |
+
+Both methods run one window at a time, like [search](#search-main-unreleased).
+A budget of one stops at the first failure. Larger budgets run the entire
+current window of up to 1,024 items, even if its first item fails. Later
+windows never start after an error. Callbacks within a window may run in
+any order. On failure the caller discards all proposed values and every
+other error. The in-place method can replace the allocation on success.
+It cannot undo callback side effects.
 
 ## Rules for callbacks
 

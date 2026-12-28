@@ -23,7 +23,14 @@
 | Two different things to do | `join` |
 | Several different things, or a number that you only learn as you go | `scope` |
 | A list of closures that own their data | `join_all` |
-| Work that can fail | The same names with `try_` |
+| Work that must run in full even after an error | `try_map`, `try_map_in_place`, `try_join`, `try_join_all` |
+| A fallible map that can skip later work | [`try_map_until_error`, `try_map_in_place_until_error`](../examples/try_map_until_error.rt) (main, unreleased) |
+
+The [balance example](../examples/try_map_until_error.rt) checks whether
+each account can pay a fee. The first insufficient balance leaves the whole
+vector unchanged. Later accounts in the same window can still be checked.
+Keep external side effects such as posting the payments outside the
+callback and perform them only after the update succeeds.
 
 Use [search](../API.md#search-main-unreleased) when only the first match
 or a yes or no answer matters. The lowest matching index wins even if a

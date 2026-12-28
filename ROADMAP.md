@@ -17,6 +17,10 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+`try_map_until_error` and `try_map_in_place_until_error` skip later windows
+after a failure. The [balance example](examples/try_map_until_error.rt)
+keeps the original balances if any deduction fails.
+
 `find_index`, `any` and `all` skip windows after a decisive result.
 The [search example](examples/search.rt) finds the first high sample.
 
@@ -36,7 +40,7 @@ it reports both lengths without mapping a prefix.
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
 2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
-3. Skip work inside a search window and add separate early-error calls.
+3. Skip work inside a search window and let batches of jobs skip later windows after an error.
 4. Jobs that start more jobs in the same scope.
 5. Compact matches in parallel with per-part counts and checked output offsets.
 6. Sorting. Until then, Rattle Parallel has it.

@@ -8,6 +8,7 @@ ghost { from std.Path use ◌≡◌ };
 ghost { from Prim.Native.Nat use max, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_pieces.specs use Paired };
 
+mod early;
 mod fallible;
 mod filter;
 mod batch;

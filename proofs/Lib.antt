@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
+from Rattle.threads.specs use FirstError, First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
 from std.Bool use Bool, true, false
 use Rattle.threads.crate.proofs.Batch as batch
@@ -498,7 +498,7 @@ search-ready P [] ys all = (tt, all)
 search-ready P (_ ∷ xs) ys (here, later) =
     let rest = search-ready P xs ys later in ((here, rest.0), rest.1)
 
-search-head : {T : Type 0} (P : T → Bool → Type 0) (xs : List T) (v : Bool) (vs : List Bool)
+search-head : {T V : Type 0} (P : T → V → Type 0) (xs : List T) (v : V) (vs : List V)
     → Paired P xs (v ∷ vs)
     → (x : T) × (tail : List T) × (xs ≡ x ∷ tail) × P x v × Paired P tail vs
 search-head P [] v vs impossible = absurd impossible.lower
@@ -549,3 +549,78 @@ search-search-loop-vote-init g it =
       done = λ result later. it.loop-rest.invariant.done result
         (subst (λ xs. First post it.args.target it.loop-rest.index xs result) same later);
     }
+
+pub early-impl-Pool-try_map_until_error-map-answers-requires-clause-accepts :
+    needs.early-impl-Pool-try_map_until_error-map-answers-requires-clause-accepts-goal
+early-impl-Pool-try_map_until_error-map-answers-requires-clause-accepts g it =
+    let pre : g.T.Value → Type 0 = λ item. g.F-Fn.pre it.args.f (record { now = item }) in
+    let part = it.split_at-part.result.0.now in
+    let tail = it.split_at-part.result.1.now in
+    let same = search-cut it.min.result it.loop-rest.rest.now part tail
+      it.split_at-part.ensures.front it.split_at-part.ensures.rest in
+    (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).0
+
+pub early-impl-Pool-try_map_until_error-loop-answer-init :
+    needs.early-impl-Pool-try_map_until_error-loop-answer-init-goal
+early-impl-Pool-try_map_until_error-loop-answer-init g it =
+    let pre : g.T.Value → Type 0 = λ item. g.F-Fn.pre it.args.f (record { now = item }) in
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ item value. g.F-Fn.post it.args.f (record { now = item }) value in
+    let part = it.split_at-part.result.0.now in
+    let tail = it.split_at-part.result.1.now in
+    let same = search-cut it.min.result it.loop-rest.rest.now part tail
+      it.split_at-part.ensures.front it.split_at-part.ensures.rest in
+    let answers : it.into_iter.result ≡ it.map-answers.result = grind default_tactic in
+    record {
+      pending = part;
+      paired = subst (Paired post part) (sym answers) it.map-answers.ensures.value;
+      ready = (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).1;
+      success = λ more later. it.loop-rest.invariant.success more
+        (subst (λ xs. Paired (λ item value. post item (Ok value)) xs more) same later);
+      failure = λ bad later. it.loop-rest.invariant.failure bad
+        (subst (λ xs. FirstError post (length it.loop-rest.values) xs bad) same later);
+    }
+
+pushed-size : {U : Type 0} (xs : List U) (x : U) → length (xs ++ [ x ]) ≡ length xs + 1
+pushed-size [] x = refl
+pushed-size (_ ∷ xs) x = omega only (pushed-size xs x)
+
+-- A success consumes one input and advances the global error index.
+pub early-impl-Pool-try_map_until_error-loop-answer-preserved :
+    needs.early-impl-Pool-try_map_until_error-loop-answer-preserved-goal
+early-impl-Pool-try_map_until_error-loop-answer-preserved g it =
+    let post : g.T.Value → Result g.U.Value g.E.Value → Type 0 =
+      λ item answer. g.F-Fn.post it.args.f (record { now = item }) answer in
+    let success : g.T.Value → g.U.Value → Type 0 = λ item value. post item (Ok value) in
+    let at = it.loop-answer.invariant in
+    let before = it.loop-answer.values in
+    let value = it.in-Ok.field-0 in
+    let tail = it.split_at-part.result.1.now in
+    let first : it.loop-answer.answer-iterator ≡ Ok value ∷ it.borrow-next.new = grind default_tactic in
+    let step = search-head post at.pending (Ok value) it.borrow-next.new
+        (subst (Paired post at.pending) first at.paired) in
+    let count = ap length it.push.ensures.value ∙ pushed-size before value in
+    record {
+      pending = step.1;
+      paired = step.4;
+      ready = at.ready;
+      success = λ more later.
+        subst (Paired success it.args.items.now)
+          (sym (ap (λ xs. xs ++ more) it.push.ensures.value ∙ append_assoc before [ value ] more))
+          (at.success (value ∷ more)
+            (subst (λ xs. Paired success (xs ++ tail) (value ∷ more))
+              (sym step.2) (step.3, later)));
+      failure = λ bad later. at.failure bad
+        (subst (λ xs. FirstError post (length before) (xs ++ tail) bad) (sym step.2)
+          (inr (value, step.3, subst (λ n. FirstError post n (step.1 ++ tail) bad) count later)));
+    }
+
+pub early-impl-Pool-try_map_until_error-returns-clause-success :
+    needs.early-impl-Pool-try_map_until_error-returns-clause-success-goal
+early-impl-Pool-try_map_until_error-returns-clause-success g it = λ values returned.
+    let post : g.T.Value → g.U.Value → Type 0 =
+      λ item value. g.F-Fn.post it.args.f (record { now = item }) (Ok value) in
+    let empty : it.loop-rest.rest.now ≡ [] = grind default_tactic in
+    let same : it.loop-rest.values ≡ values = cc only returned in
+    subst (Paired post it.args.items.now) (append-nil it.loop-rest.values ∙ same)
+      (it.loop-rest.invariant.success [] (rw empty tt))

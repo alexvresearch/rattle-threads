@@ -1,0 +1,12 @@
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::new(4);
+    let mut balances = vec![25usize, 9, 42, 3];
+    let result = pool.try_map_in_place_until_error(&mut balances, |n: &usize| {
+        if *n < 10 { Err(*n) } else { Ok(*n - 10) }
+    });
+    assert_eq!(result, Err((1, 9)));
+    assert_eq!(balances, vec![25, 9, 42, 3]);
+    println!("first insufficient balance {result:?}, balances {balances:?}");
+}

@@ -1,5 +1,5 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use None, Option, Some
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond, ◌&&◌, ◌||◌
 from RattleOwnership.References use MutValue
@@ -76,3 +76,11 @@ First post target index (item ∷ items) result =
     (post item target × (result ≡ Some index))
     ⊎ ((answer : Bool) × post item answer × (answer ≡ target → ⊥)
        × First post target (index + 1) items result)
+
+-- Every item before the reported error produced a success. The suffix
+-- after it is unconstrained, since later windows need not have run.
+abbrev pub FirstError : {T U E : Type 0} → (T → Result U E → Type 0) → ℕ → List T → ℕ × E → Type 0
+FirstError post start [] bad = ⊥
+FirstError {T} {U} post start (item ∷ items) bad =
+    ((bad.0 ≡ start) × post item (Err bad.1))
+    ⊎ ((value : U) × post item (Ok value) × FirstError post (start + 1) items bad)
