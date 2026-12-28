@@ -1,0 +1,95 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
+use std::sync::Barrier;
+use std::thread;
+use threads::{Pool, join_handles};
+
+struct Report<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Report<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn collect(pool: &Pool, tag: usize, n: usize, late: bool) {
+    let calls: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let mut answers = Vec::new();
+    let remaining = pool.scope(|scope| {
+        let mut handles = Vec::new();
+        for i in 0..n {
+            let count = &calls[i];
+            let dropped = &drops[i];
+            handles.push(scope.spawn(move || {
+                count.fetch_add(1, Relaxed);
+                Report(tag * 100 + i, dropped)
+            }));
+        }
+        handles.reverse();
+        if late {
+            handles
+        } else {
+            answers = join_handles(handles);
+            Vec::new()
+        }
+    });
+    if late {
+        answers = join_handles(remaining);
+    }
+    assert_eq!(answers.len(), n);
+    for i in 0..n {
+        assert_eq!(answers[n - 1 - i].0, tag * 100 + i);
+        assert_eq!(calls[i].load(Relaxed), 1);
+        assert_eq!(drops[i].load(Relaxed), 0);
+    }
+    drop(answers);
+    for count in &drops {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+}
+
+fn pending(pool: &Pool) {
+    let gate = AtomicBool::new(false);
+    let results = pool.scope(|scope| {
+        let mut handles = Vec::new();
+        for i in 0usize..5 {
+            let gate = &gate;
+            let job = scope.spawn(move || {
+                while !gate.load(Acquire) {
+                    thread::yield_now();
+                }
+                i * 10
+            });
+            let Err(handle) = job.try_join() else { panic!("gate closed"); };
+            handles.push(handle);
+        }
+        gate.store(true, Release);
+        join_handles(handles)
+    });
+    assert_eq!(results, vec![0, 10, 20, 30, 40]);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4] {
+        let pool = Pool::new(budget);
+        collect(&pool, 0, 0, false);
+        collect(&pool, 1, 1, true);
+        if pool.threads() > 1 {
+            pending(&pool);
+        }
+        let phase = Barrier::new(4);
+        thread::scope(|scope| {
+            for caller in 0usize..4 {
+                let pool = &pool;
+                let phase = &phase;
+                scope.spawn(move || {
+                    for round in 0usize..8 {
+                        phase.wait();
+                        collect(pool, caller * 8 + round, 17, round % 2 == 0);
+                    }
+                });
+            }
+        });
+        println!("budget {budget} ordered handles, pending polls and drops ok");
+    }
+}

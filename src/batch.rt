@@ -83,3 +83,42 @@ impl Pool {
         all_or_first(self.join_all(jobs))
     }
 }
+
+/// Collect already spawned jobs in handle order, inside or after their scopes.
+/// This caller can run unclaimed jobs. No new jobs are submitted.
+#[partial]
+#[never_panics]
+pub fn join_handles<F, T>(handles: Vec<crate::Handle<crate::Answer<F, T>>>) -> Vec<T>
+where
+    F: Drop + FnOnce<0>() -> T,
+    T: Drop,
+    requires accepts { Every (λ handle. F-FnOnce.pre handle.job.1 tt) handles }
+    requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { Paired (λ handle answer. F-FnOnce.post handle.job.1 tt answer) handles result }
+{
+    let mut answers = Vec::with_capacity(handles.len());
+    for handle in handles {
+        answers.push(finish(handle));
+    }
+    answers
+}
+
+#[partial]
+#[never_panics]
+fn finish<F, T>(handle: crate::Handle<crate::Answer<F, T>>) -> T
+where
+    F: Drop + FnOnce<0>() -> T,
+    T: Drop,
+    requires accepts { F-FnOnce.pre handle.job.1 tt }
+    requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { F-FnOnce.post handle.job.1 tt result }
+{
+    match handle.try_join() {
+        Ok(answer) => answer,
+        Err(pending) => pending.join(),
+    }
+}

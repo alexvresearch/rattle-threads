@@ -38,7 +38,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 54 `pub fn` definitions across the four library crates have proved postconditions.
+All 55 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -62,6 +62,12 @@ integer overflow and panics.
 | Errors | The result is the first error in order, and everything before it succeeded. `try_map_in_place` leaves the vector as it was |
 | [The board](crew/specs/Lib.antt) | A caller takes back exactly its own work that no thread took |
 
+For [`join_handles`](examples/join_handles.rt), each result satisfies the
+postcondition of the job recorded by the handle at that position, whether
+the poll succeeded or the job needed an explicit join. The [tests](tests/join_handles.rt)
+reverse the handles, retain pending polls and count calls and drops under
+contention. Those counts are runtime checks.
+
 On a pending `try_join`, the returned handle has the same model as the
 one consumed. This model is the original answer record at job creation.
 A worker can still change the live slot. The two results of `join_with`
@@ -82,18 +88,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 112 function declarations. Tests and examples are separate.
+The four library source trees contain 114 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 54 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 51 | Explicit result or state postconditions |
+| Public definitions | 55 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 52 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 107 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 109 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

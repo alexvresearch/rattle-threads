@@ -72,6 +72,7 @@ rounded [1000, 1900, 1000, 1400]
 
 | Program | What it shows |
 | --- | --- |
+| [join_handles.rt](examples/join_handles.rt) (main, unreleased) | Collecting daily totals in order after a scope closes |
 | [scope.rt](examples/scope.rt) | Three jobs of different kinds that read one text |
 | [quickstart.rt](examples/quickstart.rt) | Two sums at once, each of which can fail |
 | [try_map.rt](examples/try_map.rt), [try_map_in_place.rt](examples/try_map_in_place.rt) | The first account that can't pay, and an update that happens in full or not at all |

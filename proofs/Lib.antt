@@ -9,6 +9,7 @@ use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_loops.specs use Counted, Partition
+from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired, chunk
 from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_of_length-le, take_left, take-append-drop
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
@@ -868,3 +869,25 @@ filter-kept_count-loop-rest-preserved g it =
     let first : it.loop-rest.rest.now ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
     let step = ap (λ ds. length (kept ds)) first ∙ kept-step pair.0.now pair.1.now in
     record { room = grind default_tactic; exact = grind default_tactic; }
+
+mod _ ⦃the-scope-Handle-read : scope-Handle-read-Hidden {𝓁}⦄
+    ⦃the-scope-Handle-kept_invariants : scope-Handle-kept_invariants-Hidden {𝓁}⦄ where
+  pub batch-join_handles-loop-handle-preserved : needs.batch-join_handles-loop-handle-preserved-goal
+  batch-join_handles-loop-handle-preserved g it =
+      let first : it.loop-handle.handle-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+      let waiting = subst (Every (λ h. g.F-FnOnce.pre h.job.1 tt)) first it.loop-handle.invariant.left in
+      record {
+        left = waiting.1;
+        done = λ tail later.
+          subst (Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) it.args.handles)
+            (sym (ap (λ xs. xs ++ tail) it.push.ensures.value ∙ append_assoc it.loop-handle.answers [ it.finish.result ] tail))
+            (it.loop-handle.invariant.done (it.finish.result ∷ tail)
+              (subst (λ xs. Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) xs (it.finish.result ∷ tail))
+                (sym first) (it.finish.ensures.value, later)));
+      }
+
+  pub batch-join_handles-returns : needs.batch-join_handles-returns-goal
+  batch-join_handles-returns g it =
+      let none : it.loop-handle.handle-iterator ≡ [] = grind default_tactic in
+      subst (Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) it.args.handles) (append-nil _)
+        (it.loop-handle.invariant.done [] (rw none tt))

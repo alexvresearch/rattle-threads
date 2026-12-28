@@ -1,0 +1,17 @@
+//! Reconcile daily readings in date order after the scope closes.
+use threads::{Pool, join_handles};
+
+fn main() {
+    let days = [vec![4usize, 7], vec![5, 8, 3], vec![6]];
+    let pool = Pool::new(3);
+    let pending = pool.scope(|scope| {
+        let mut handles = Vec::new();
+        for day in &days {
+            handles.push(scope.spawn(move || day.iter().sum::<usize>()));
+        }
+        handles
+    });
+    let totals = join_handles(pending);
+    assert_eq!(totals, vec![11, 16, 6]);
+    println!("daily totals {totals:?}");
+}

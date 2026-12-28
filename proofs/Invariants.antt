@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
+from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -222,3 +223,14 @@ filter-kept_count g = record {
     exact : now.count + length (kept now.rest.now) ≡ length (kept now.args.decisions.now);
   };
 }
+
+mod _ ⦃the-scope-Handle-read : scope-Handle-read-Hidden {𝓁}⦄
+    ⦃the-scope-Handle-kept_invariants : scope-Handle-kept_invariants-Hidden {𝓁}⦄ where
+  abbrev pub batch-join_handles : (g : _) → goal.batch-join_handles-given {0} g
+  batch-join_handles g = record {
+    loop-handle = λ now. record {
+      left : Every (λ h. g.F-FnOnce.pre h.job.1 tt) now.handle-iterator;
+      done : (tail : _) → Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) now.handle-iterator tail
+        → Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) now.args.handles (now.answers ++ tail);
+    };
+  }

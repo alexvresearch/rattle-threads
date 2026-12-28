@@ -21,6 +21,9 @@ It runs on x86-64 Linux.
 items into a new vector on the caller. The output size comes from a count
 of the decisions.
 
+`threads::join_handles` consumes handles of one type and returns answers
+in the supplied order. Handles can outlive the scope that started the jobs.
+
 `Handle::join_with` collects a scoped job and the result of a caller-local
 closure. Both can borrow, and the local closure can use data that cannot
 move to a worker.
