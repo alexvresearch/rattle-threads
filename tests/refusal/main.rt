@@ -1,0 +1,45 @@
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::thread;
+use threads::{Pool, join_handles};
+
+fn invoice(pool: &Pool, tag: usize) {
+    let prices = [12usize, 18, 30, 14];
+    let calls = AtomicUsize::new(0);
+    let amounts = pool.scope(|scope| {
+        let mut jobs = Vec::new();
+        for price in &prices {
+            let calls = &calls;
+            jobs.push(scope.spawn(move || {
+                calls.fetch_add(1, Relaxed);
+                tag * 100 + *price
+            }));
+        }
+        join_handles(jobs)
+    });
+    let expected: Vec<_> = prices.iter().map(|p| tag * 100 + *p).collect();
+    assert_eq!(amounts, expected);
+    assert_eq!(calls.load(Relaxed), prices.len());
+}
+
+fn main() {
+    let Some(pool) = Pool::for_callers(6, 4) else { panic!("invalid budget"); };
+    invoice(&pool, 0);
+    let phase = Barrier::new(4);
+    thread::scope(|scope| {
+        for tag in 1usize..5 {
+            let pool = &pool;
+            let phase = &phase;
+            scope.spawn(move || {
+                phase.wait();
+                invoice(pool, tag);
+            });
+        }
+    });
+    // First allow one real helper, then refuse an additional one.
+    let smaller = Pool::new(2);
+    invoice(&smaller, 5);
+    invoice(&pool, 6);
+    invoice(&smaller, 7);
+    println!("all invoices match serial execution");
+}

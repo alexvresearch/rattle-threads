@@ -33,6 +33,7 @@ case "${1:-example}" in
         for main in crew/tests/main.rt pieces/tests/main.rt loops/tests/main.rt tests/*.rt; do
             compile "$main"
         done
+        sh tests/refusal/run.sh
         ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then

@@ -95,6 +95,14 @@ caller can take the remaining work. Keep tasks independent so a caller
 can run them one after another. The [two-caller example](../examples/for_callers.rt)
 checks both batches against their expected prices.
 
+A refused start is no error. Helpers that did start stay and keep serving,
+the caller runs what nobody took, and a later call that wants more helpers
+tries again. So a limit on processes or memory costs speed and changes no
+answer. A [test](../tests/refusal/run.sh) refuses starts in a copy of the
+library, with no helper at all and then with one, and compares the invoices
+of four simultaneous callers with serial results. If you need to know that
+the threads are there, check the limits of the container before you start.
+
 In a scope, the budget says how many threads are kept ready. If another call has started
 more, those may take the scope's jobs too.
 
