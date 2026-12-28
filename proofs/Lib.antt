@@ -2,9 +2,9 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use FirstError, First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
+from Rattle.threads.specs use matches, selected, FirstError, First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
-from std.Bool use Bool, true, false
+from std.Bool use Bool, true, false, cond
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
@@ -731,3 +731,58 @@ early-impl-Pool-try_join_all_until_error-returns-clause-success g it =
     let same : it.loop-job.values ≡ values = cc only returned in
     subst (Paired post it.args.jobs) (append-nil it.loop-job.values ∙ same)
       (it.loop-job.invariant.success [] (rw none tt))
+
+selected-size : {T : Type 0} (items : List T) (votes : List Bool)
+    → length items ≡ length votes → length (selected items votes) ≡ matches votes
+selected-size [] [] _ = refl
+selected-size [] (_ ∷ _) impossible = absurd (omega only impossible)
+selected-size (_ ∷ _) [] impossible = absurd (omega only impossible)
+selected-size (_ ∷ items) (true ∷ votes) equal =
+    omega only (selected-size items votes (omega only equal))
+selected-size (_ ∷ items) (false ∷ votes) equal =
+    omega only (selected-size items votes (omega only equal))
+
+pub filter-gather-loop-item-preserved : needs.filter-gather-loop-item-preserved-goal
+filter-gather-loop-item-preserved g it =
+    let item = it.in-Some.field-0 in
+    let head = it.unwrap-head.result.0.now in
+    let tail = it.unwrap-head.result.1.now in
+    let rest = it.borrow-next.new in
+    let first : it.loop-item.item-iterator ≡ item ∷ rest = grind default_tactic in
+    let split : it.loop-item.rest.now ≡ head ∷ tail = grind default_tactic in
+    record {
+      equal = omega only (it.loop-item.invariant.equal, ap length first, ap length split);
+      all = ap (λ xs. xs ++ selected rest tail) it.emit.ensures.value
+        ∙ append_assoc it.loop-item.values (emitted it.choose.result) (selected rest tail)
+        ∙ ap (λ choice. it.loop-item.values ++ (emitted choice ++ selected rest tail)) it.choose.ensures.value
+        ∙ ap (λ ds. it.loop-item.values ++ selected (item ∷ rest) ds) (sym split)
+        ∙ ap (λ xs. it.loop-item.values ++ selected xs it.loop-item.rest.now) (sym first)
+        ∙ it.loop-item.invariant.all;
+    }
+
+pub filter-gather-returns : needs.filter-gather-returns-goal
+filter-gather-returns g it =
+    let none : it.loop-item.item-iterator ≡ [] = grind default_tactic in
+    let same = sym (append-nil it.loop-item.values)
+      ∙ ap (λ xs. it.loop-item.values ++ selected xs it.loop-item.rest.now) (sym none)
+      ∙ it.loop-item.invariant.all in
+    let exact = ap length same ∙ selected-size it.args.items it.args.votes.now it.requires.equal in
+    (same, exact, omega only (exact, it.match_count.ensures.exact, it.match_count.ensures.bound, it.requires.equal))
+
+pub filter-impl-Pool-filter_owned-gather-requires-clause-equal :
+    needs.filter-impl-Pool-filter_owned-gather-requires-clause-equal-goal
+filter-impl-Pool-filter_owned-gather-requires-clause-equal g it =
+    let post : g.T.Value → Bool → Type 0 = λ item vote. g.F-Fn.post it.args.keep (record { now = item }) vote in
+    let items : it.deref.result.now ≡ it.args.items = grind default_tactic in
+    let votes : it.deref-2.result.now ≡ it.map-votes.result = grind default_tactic in
+    let same = search-size post it.deref.result.now [] it.map-votes.result it.map-votes.ensures.value
+        ∙ ap length (append-nil it.deref.result.now) in
+    omega only (same, ap length items, ap length votes)
+
+pub filter-match_count-loop-rest-preserved : needs.filter-match_count-loop-rest-preserved-goal
+filter-match_count-loop-rest-preserved it =
+    let pair = it.unwrap-head.result in
+    let first : it.loop-rest.rest.now ≡ pair.0.now ∷ pair.1.now = grind default_tactic in
+    let step : matches it.loop-rest.rest.now ≡ cond pair.0.now 1 0 + matches pair.1.now =
+        ap matches first in
+    record { room = grind default_tactic; exact = grind default_tactic; }

@@ -13,6 +13,7 @@
 | You have | Use |
 | --- | --- |
 | A threshold to check or the first item that crosses it | [`find_index`, `any`, `all`](../examples/search.rt) (main, unreleased) |
+| An owned vector to filter without cloning | [`filter_owned`](../examples/filter_owned.rt) (main, unreleased) |
 | A slice with only some items of interest | [`filter_map`](../examples/filter_map.rt) (main, unreleased) |
 | Prices and quantities that must have matching lengths | [`zip_map`](../tests/zip_map.rt) (main, unreleased) |
 | The same work for each item or index | `map`, `map_owned`, `map_range` |
@@ -43,6 +44,11 @@ Use [search](../API.md#search-main-unreleased) when only the first match
 or a yes or no answer matters. The lowest matching index wins even if a
 later item finishes first. Search can skip later windows, so predicates
 should not be responsible for recording every reading.
+
+To keep complete recordings, pass their vector to
+[`filter_owned`](../examples/filter_owned.rt). The predicate borrows each
+recording. The caller moves matching recordings into the result in order,
+so their sample buffers need no copies.
 
 The [sensor example](../examples/filter_map.rt) uses `filter_map` to turn
 readings at or above a threshold into alerts. Return `Some` with the value

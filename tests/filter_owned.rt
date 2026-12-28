@@ -1,0 +1,59 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Parcel<'a> {
+    index: usize,
+    payload: Vec<usize>,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Parcel<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, len: usize, step: usize) {
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    {
+        let parcels: Vec<_> = (0usize..len).map(|i| Parcel {
+            index: i, payload: vec![i % 7, i + 1], drops: &drops[i],
+        }).collect();
+        let kept = pool.filter_owned(parcels, |item: &Parcel<'_>| {
+            calls[item.index].fetch_add(1, Relaxed);
+            step != 0 && item.index % step == 0
+        });
+        let mut next = 0usize;
+        for i in 0usize..len {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            if step != 0 && i % step == 0 {
+                assert_eq!(drops[i].load(Relaxed), 0);
+                assert_eq!(kept[next].index, i);
+                assert_eq!(kept[next].payload, vec![i % 7, i + 1]);
+                next += 1;
+            } else {
+                assert_eq!(drops[i].load(Relaxed), 1);
+            }
+        }
+        assert_eq!(kept.len(), next);
+    }
+    for count in &drops {
+        assert_eq!(count.load(Relaxed), 1);
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        let values = vec![3usize, 4, 3, 6, 1];
+        let kept = pool.filter_owned(values, |x: &usize| *x % 2 == 1);
+        assert_eq!(kept, vec![3, 3, 1]);
+        for len in [0usize, 1, 31, 32, 33, 1027] {
+            for step in [0usize, 1, 2, 19] {
+                check(&pool, len, step);
+            }
+        }
+        println!("budget {budget} stable owned filtering, calls and drops ok");
+    }
+}

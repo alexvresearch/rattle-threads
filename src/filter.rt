@@ -1,4 +1,8 @@
-ghost { from Rattle.threads.specs use emitted, kept };
+ghost { from Prim.Native.Nat use ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from native.List use length };
+ghost { from std.Bool use cond };
+ghost { from Rattle.threads.specs use emitted, kept, matches, selected };
 ghost { from Rattle.threads_pieces.specs use Every, Paired };
 ghost { from std.List use List, ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
@@ -25,6 +29,27 @@ impl Pool {
     {
         compact(threads_loops::map(self.threads, items, &f))
     }
+
+    /// Move matching items into a new vector in order. The shared workers
+    /// only borrow the items while evaluating the predicate.
+    #[partial]
+    #[never_panics]
+    pub fn filter_owned<T, F>(&self, items: Vec<T>, keep: F) -> Vec<T>
+    where
+        T: Drop + Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { Every (λ item. F-Fn.pre keep (record { now = item })) items }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures {
+            (votes : List _) × Paired (λ item vote. F-Fn.post keep (record { now = item }) vote) items votes
+            × (result ≡ selected items votes) × (length result ≡ matches votes) × (length result ≤ length items)
+        }
+    {
+        let votes = threads_loops::map(self.threads, &items, &keep);
+        gather(items, &votes)
+    }
 }
 
 #[never_panics]
@@ -48,4 +73,45 @@ fn emit<U: Drop>(values: &mut Vec<U>, decision: Option<U>)
     if let Some(value) = decision {
         values.push(value);
     }
+}
+
+#[never_panics]
+fn match_count(votes: &[bool]) -> usize
+    ensures exact { result ≡ matches votes.now }
+    ensures bound { result ≤ length votes.now }
+{
+    let mut rest = votes;
+    let mut count = 0usize;
+    while !rest.is_empty() {
+        let (head, tail) = rest.split_first().unwrap();
+        let add = if *head { 1usize } else { 0 };
+        count += add;
+        rest = tail;
+    }
+    count
+}
+
+#[never_panics]
+fn gather<T: Drop>(items: Vec<T>, votes: &[bool]) -> Vec<T>
+    requires equal { length items ≡ length votes.now }
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { (result ≡ selected items votes.now) × (length result ≡ matches votes.now) × (length result ≤ length items) }
+{
+    let mut values = Vec::with_capacity(match_count(votes));
+    let mut rest = votes;
+    for item in items {
+        let (head, tail) = rest.split_first().unwrap();
+        emit(&mut values, choose(item, *head));
+        rest = tail;
+    }
+    values
+}
+
+#[inline]
+#[never_panics]
+fn choose<T: Drop>(item: T, keep: bool) -> Option<T>
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { result ≡ cond keep (Some item) None }
+{
+    if keep { Some(item) } else { None }
 }

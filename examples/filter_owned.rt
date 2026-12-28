@@ -1,0 +1,11 @@
+use threads::Pool;
+
+fn main() {
+    // Keep the original recordings that contain a peak at or above 80.
+    let recordings = vec![vec![41usize, 84], vec![33, 21], vec![80, 65, 71]];
+    let alerts = Pool::new(3).filter_owned(recordings, |samples: &Vec<usize>| {
+        samples.iter().any(|value| *value >= 80)
+    });
+    assert_eq!(alerts, vec![vec![41usize, 84], vec![80, 65, 71]]);
+    println!("recordings to inspect {alerts:?}");
+}

@@ -84,3 +84,14 @@ FirstError post start [] bad = ⊥
 FirstError {T} {U} post start (item ∷ items) bad =
     ((bad.0 ≡ start) × post item (Err bad.1))
     ⊎ ((value : U) × post item (Ok value) × FirstError post (start + 1) items bad)
+
+-- A boolean per input item. Count and collect from the same decisions.
+abbrev pub matches : List Bool → ℕ
+matches [] = 0
+matches (keep ∷ rest) = cond keep 1 0 + matches rest
+
+abbrev pub selected : {T : Type 0} → List T → List Bool → List T
+selected [] _ = []
+selected (_ ∷ _) [] = []
+selected (item ∷ items) (keep ∷ rest) =
+    emitted (cond keep (Some item) None) ++ selected items rest

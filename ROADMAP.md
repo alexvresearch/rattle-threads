@@ -17,6 +17,10 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+`Pool::filter_owned` evaluates a predicate on the pool and moves matching
+items into a new vector on the caller. The output size comes from a count
+of the decisions.
+
 `Handle::join_with` collects a scoped job and the result of a caller-local
 closure. Both can borrow, and the local closure can use data that cannot
 move to a worker.

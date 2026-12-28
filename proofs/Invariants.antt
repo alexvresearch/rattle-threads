@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
+from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -194,5 +194,22 @@ early-impl-Pool-try_join_all_until_error g = record {
     failure : (bad : _) →
       FirstError (λ job out. g.F-FnOnce.post job tt out) (length now.values) (pending ++ now.job-iterator) bad →
       FirstError (λ job out. g.F-FnOnce.post job tt out) 0 now.args.jobs bad;
+  };
+}
+
+abbrev pub filter-match_count : goal.filter-match_count-given {0}
+filter-match_count = record {
+  loop-rest-measure = λ now. length now.rest;
+  loop-rest = λ now. record {
+    room : now.count + length now.rest.now ≤ length now.args.votes.now;
+    exact : now.count + matches now.rest.now ≡ matches now.args.votes.now;
+  };
+}
+
+abbrev pub filter-gather : (g : _) → goal.filter-gather-given {0} g
+filter-gather g = record {
+  loop-item = λ now. record {
+    equal : length now.item-iterator ≡ length now.rest.now;
+    all : now.values ++ selected now.item-iterator now.rest.now ≡ selected now.args.items now.args.votes.now;
   };
 }

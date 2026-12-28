@@ -20,12 +20,20 @@ passed by value. No call returns before all its work is done.
 | --- | --- |
 | `map(&items, f)` | `Vec` of `f(&item)`, in item order. |
 | `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
+| `filter_owned(items, keep)` (main, unreleased) | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
 | `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
 | `map_owned(items, f)` | The same, but each item moves into its call. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
 | `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
+
+Use [`filter_owned`](examples/filter_owned.rt) to keep the original values
+without cloning. Items must implement `Sync` and `Drop`. Workers borrow
+the items and return one boolean per input. Calls can finish in any order.
+The caller counts the matches, requests that many slots for a new vector
+and moves the selected items into it. The input storage stays live during
+collection. The allocator may provide more capacity than requested.
 
 Use [`filter_map`](examples/filter_map.rt) when skipped items are expected.
 Callbacks can run in any order. The pool maps to an ordered vector of
