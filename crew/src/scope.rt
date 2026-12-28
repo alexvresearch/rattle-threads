@@ -73,7 +73,7 @@ impl<'a, 'env> Scope<'a, 'env> {
             return Handle(job);
         }
 
-        staff(self.threads - 1);
+        let _ = staff(self.threads - 1);
         let theirs = job.clone();
         let help = self.inner.defer_without_panics(
             move ||
@@ -82,7 +82,7 @@ impl<'a, 'env> Scope<'a, 'env> {
                 requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
                 requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
                 panics_only_if { ⊥ }
-            { theirs.run() },
+            { theirs.run(); },
         );
         let mut board = BOARD.lock();
         board.add(self.id, Helper::new(help));
@@ -135,7 +135,8 @@ impl<A: HasKey + Drop> Job<A> {
 
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     fn of(work: F) -> Self
-        ensures { result.state.first.job.1 ≡ work }
+        ensures job { result.state.first.job.1 ≡ work }
+        ensures waiting { (result.state.first.work ≡ Some work) × (result.state.first.result ≡ None) }
     {
         let job = Seen::of(&work);
         Job::new(Answer { job, work: Some(work), result: None })
@@ -143,16 +144,18 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
 
     /// Does the job, unless a thread has begun it. No lock is held meanwhile.
     #[partial]
-    fn run(&self)
+    fn run(&self) -> Seen<Option<T>>
         requires accepts { F-FnOnce.pre self.now.state.first.job.1 tt }
         requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures published { (it : _) → result.1 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
     {
-        let Some(work) = self.begin() else { return; };
-        self.end(work());
+        let Some(work) = self.begin() else { return Seen::of(&None); };
+        let published = self.end(work());
         self.is_done.store(true, Release);
         self.changed.notify_all();
+        published
     }
 
     /// The closure, for whoever asks first.
@@ -163,24 +166,32 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         self.state.with(
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
+                ensures claimed { (result ≡ state.old.work) × (state.new.work ≡ None) × (state.new.result ≡ state.old.result) }
                 ensures its { (work : _) → result ≡ Some work → work ≡ state.old.job.1 }
                 panics_only_if { ⊥ }
             { state.work.take() },
         )
     }
 
+    /// Snapshots the slot under the lock. A join may take the answer as soon as it unlocks.
     #[partial]
-    fn end(&self, answer: T)
+    fn end(&self, answer: T) -> Seen<Option<T>>
         requires right { F-FnOnce.post self.now.state.first.job.1 tt answer }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures stored { result.1 ≡ Some answer }
     {
         self.state.with(
             move |state|
                 requires right { F-FnOnce.post state.old.job.1 tt answer }
                 requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
+                ensures stored { (state.new.result ≡ Some answer) × (result.1 ≡ state.new.result) }
+                ensures work { state.new.work ≡ state.old.work }
                 panics_only_if { ⊥ }
-            { state.result = Some(answer); },
+            {
+                state.result = Some(answer);
+                Seen::of(&state.result)
+            },
         )
     }
 
@@ -213,6 +224,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         self.state.with(
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
+                ensures taken { (result ≡ state.old.result) × (state.new.result ≡ None) × (state.new.work ≡ state.old.work) }
                 ensures right { (it : _) → result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
                 panics_only_if { ⊥ }
             { state.result.take() },

@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.given {𝓁} as goal
 use Rattle.threads_crew.specs as specs
+from Prim.Native.Nat use ◌-◌, ◌≤◌
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -19,4 +20,10 @@ impl-Board-close = record {
     split : (more : _) (left : _) → specs.Closed now.id now.offer-iterator more left
       → specs.Closed now.id now.args.self.old.offers (now.found ++ more) (now.others ++ left);
   };
+}
+
+abbrev pub wake : goal.wake-given {0}
+wake = record {
+  loop-sent-measure = λ now. now.args.count - now.sent;
+  loop-sent = λ now. record { bound : now.sent ≤ now.args.count; };
 }

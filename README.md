@@ -22,9 +22,10 @@
 - **Errors** as values: the first one in order, whichever thread finished first
 - **Nested calls** from any thread, all on the same workers
 
-It is [proved](CONTRIBUTING.md#proof-coverage) that each result belongs to its input, in
-the right order, whatever the threads do. If the system refuses a thread, the caller does
-that work itself.
+The [proofs](CONTRIBUTING.md#proof-coverage) show that each returned result belongs
+to the right input, in order. If the system refuses a worker, the caller does
+the work itself. A callback can still block. The standard library gives no
+termination guarantee for scoped threads.
 
 ## Quick start
 

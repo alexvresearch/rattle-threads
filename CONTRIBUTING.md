@@ -38,8 +38,10 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-Every public function has a proved contract. The proofs also rule out bad indices, integer
-overflow and panics, as long as the callbacks don't panic.
+All 42 `pub fn` definitions across the four library crates have proved postconditions.
+This count includes functions that the crates expose to each other. Under the stated
+preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
+integer overflow and panics.
 
 | Part | What is proved |
 | --- | --- |
@@ -51,22 +53,46 @@ overflow and panics, as long as the callbacks don't panic.
 | Errors | The result is the first error in order, and everything before it succeeded. `try_map_in_place` leaves the vector as it was |
 | [The board](crew/specs/Lib.antt) | A caller takes back exactly its own work that no thread took |
 
-Everything that neither waits nor calls your code is also proved to end: planning and joining
-the work, the board, and the short spins before a thread sleeps.
+Inside a locked job, claiming the closure clears its slot and leaves the answer alone.
+Publishing an answer preserves the work slot. Taking an answer clears its slot and leaves the
+work alone. The proof uses a snapshot taken under the lock, since another thread can claim the
+answer as soon as the lock is released.
+
+The board reserves one thread only while below the requested count. A failed start subtracts
+one from the current count, down to zero. The proof of `staff` distinguishes the count observed
+at success from the count before a failed reservation. The spin checks its last observation
+against the requested count, and `wake` counts notifications sent. These counts say nothing
+about when another thread runs.
+
+### How the declarations are counted
+
+The four library source trees contain 92 function declarations. Tests and examples are separate.
+
+| Declarations | Count | Guarantee |
+| --- | ---: | --- |
+| Public definitions | 42 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 43 | Explicit result or state postconditions |
+| [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
+| `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
+| [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
+| Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
+
+In total, 87 declarations have an explicit `ensures` clause. This includes the trait declaration
+and the nonreturning worker. The other five are trait implementations. The destructor guarantees
+cover panic safety. They do not specify scheduling or the number of jobs run.
+
+Planning the work, the board operations under the lock, and the bounded spins before sleep
+are also proved to end.
 
 ### What is not proved
 
 - **That a call returns.** Every call that uses other threads goes through the standard library's
   `thread::scope` and `Deferred`, because your callbacks may borrow. Both are marked `#[partial]`,
-  which means that they promise nothing about ending, so no library on top of them can. The
-  standard library does have [locks with levels and promises](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/sync/promise.rt)
+  which means that they promise nothing about ending. The same limit applies to
+  `KeyedMutex::with` when a job claims work or transfers an answer. The standard library
+  has [locks with levels and promises](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/sync/promise.rt)
   that are proved to end, but a promise can only be handed to a new thread that borrows nothing.
   The [tests](tests) run calls inside calls, and many callers at once.
 - How many threads help, which one does what, and how fast.
 - That a scope runs a job which nobody joins. The [tests](tests/scope.rt) count them.
 - The proofs rely on the toolchain and its standard library, including its threads and locks.
-
-Six private functions in `crew` return nothing, so no clause says what they give. `linger` and
-`wake` are proved to end. `staff` starts threads, and `serve` is what they run, which never
-returns, as its type says. `run` and `end` of a job state what they need, and that is proved at
-each call. The job's own invariant checks that `end` stores a result of the right closure.

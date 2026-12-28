@@ -14,7 +14,7 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/peer"
 cp -R src "$stage/"
-for name in crew pieces; do
+for name in crew pieces loops; do
     mkdir "$stage/$name"
     cp -R "$name/src" "$stage/$name/"
 done
@@ -31,7 +31,7 @@ for name in matrices pivots rotations spectra singular; do
     mkdir -p "$stage/peer/linear-algebra/$name"
     cp -R "$linear/$name/src" "$stage/peer/linear-algebra/$name/"
 done
-COPYFILE_DISABLE=1 tar -cf - -C "$stage" src crew pieces peer app.rt |
+COPYFILE_DISABLE=1 tar -cf - -C "$stage" src crew pieces loops peer app.rt |
     with_rattle sh -ec '
         tar --no-same-owner --warning=no-unknown-keyword -xf -
         set -- build --unproved --crate-name app --output "$PWD/app" \
@@ -42,7 +42,8 @@ COPYFILE_DISABLE=1 tar -cf - -C "$stage" src crew pieces peer app.rt |
         rattle "$@" $(cd peer && . ./crates.sh && links) \
             "threads_crew=$PWD/crew/src/lib.rt,core,os,std" \
             "threads_pieces=$PWD/pieces/src/lib.rt,core,os,std,threads_crew" \
-            "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces" \
+            "threads_loops=$PWD/loops/src/lib.rt,core,os,std,threads_pieces" \
+            "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops" \
             "app=$PWD/app.rt,core,os,std,threads,tensor"
         exec timeout -k 3s 120s "$PWD/app"
     '

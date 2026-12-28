@@ -3,6 +3,8 @@
 ## Unreleased
 
 - `Pool::fill_by_index` writes indexed results straight into a caller's slice.
+- Proofs now cover worker reservations, spin outcomes and the transfer of jobs and answers under the lock.
+- The Tensor example now builds with the parallel loops crate.
 
 ## 0.1.1
 

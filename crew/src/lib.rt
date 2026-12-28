@@ -9,8 +9,8 @@
 #![never_panics]
 
 ghost { use Rattle.threads_crew.specs as specs };
-ghost { from Prim.Native.Nat use ◌+◌, ◌%◌, ◌^◌ };
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌ };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from std.List use [], ◌++◌, ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
 
@@ -40,7 +40,7 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
         return work();
     }
     let count = threads - 1;
-    staff(count);
+    let _ = staff(count);
     let done = &AtomicUsize::new(0);
     thread::scope(
         move |scope|
@@ -55,6 +55,7 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
                     move ||
                         requires accepts { F-Fn.pre work.now tt }
                         requires never_panics { (call : _) (it : _) → F-Fn.call-allows call it tt panic → ⊥ }
+                        ensures { F-Fn.post work.now tt tt }
                         panics_only_if { ⊥ }
                     {
                         work();
@@ -78,18 +79,30 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
                 drop(helper);
             }
             // The scope waits for the others too, but it sleeps at once.
-            linger(done, count);
+            let _ = linger(done, count);
         },
     )
 }
 
 /// Waits a moment for `done` to reach `count`.
-fn linger(done: &AtomicUsize, count: usize) {
-    for _ in 0..LOOKS {
-        if done.load(Acquire) >= count {
-            return;
+/// Returns the last observation, distinguishing completion from exhausting the spin budget.
+fn linger(done: &AtomicUsize, count: usize) -> Result<usize, usize>
+    ensures complete { (seen : _) → result ≡ Ok seen → count ≤ seen }
+    ensures waiting { (seen : _) → result ≡ Err seen → seen < count }
+{
+    for _ in 1..LOOKS {
+        let seen = done.load(Acquire);
+        if seen >= count {
+            return Ok(seen);
         }
         hint::spin_loop();
+    }
+    let seen = done.load(Acquire);
+    if seen >= count {
+        Ok(seen)
+    } else {
+        hint::spin_loop();
+        Err(seen)
     }
 }
 
@@ -112,7 +125,8 @@ impl Helper {
 /// Dropping a helper is how it runs.
 impl Drop for Helper {
     #[partial]
-    fn drop(&mut self);
+    fn drop(&mut self)
+        panics_only_if { ⊥ };
 }
 
 /// Work on offer, and the call that it belongs to.
@@ -123,7 +137,8 @@ struct Offer {
 
 impl Drop for Offer {
     #[partial]
-    fn drop(&mut self);
+    fn drop(&mut self)
+        panics_only_if { ⊥ };
 }
 
 /// What callers offer, and who waits for it.
@@ -138,7 +153,8 @@ struct Board {
 
 impl Drop for Board {
     #[partial]
-    fn drop(&mut self);
+    fn drop(&mut self)
+        panics_only_if { ⊥ };
 }
 
 static BOARD: Mutex<Board> = Mutex::new(Board {
@@ -155,6 +171,28 @@ static CHANGED: Condvar = Condvar::new();
 static NEWS: AtomicUsize = AtomicUsize::new(0);
 
 impl Board {
+    /// Reserves a thread if one is missing. The count includes concurrent reservations.
+    fn reserve(&mut self, count: usize) -> usize
+        ensures before { result ≡ self.old.threads }
+        ensures full { count ≤ result → self.new.threads ≡ result }
+        ensures added { result < count → self.new.threads ≡ result + 1 }
+        ensures rest { (self.new.offers ≡ self.old.offers) × (self.new.looking ≡ self.old.looking) × (self.new.next_id ≡ self.old.next_id) }
+    {
+        let before = self.threads;
+        if before < count {
+            self.threads += 1;
+        }
+        before
+    }
+
+    /// Cancels one reservation when spawning failed, preserving other callers' work.
+    fn cancel(&mut self)
+        ensures threads { self.new.threads ≡ self.old.threads - 1 }
+        ensures rest { (self.new.offers ≡ self.old.offers) × (self.new.looking ≡ self.old.looking) × (self.new.next_id ≡ self.old.next_id) }
+    {
+        self.threads = self.threads.saturating_sub(1);
+    }
+
     /// Puts the helpers on offer. The answer names them for `close`.
     fn open(&mut self, helpers: Vec<Helper>) -> u64
         ensures id { result ≡ self.old.next_id }
@@ -211,34 +249,45 @@ impl Board {
 }
 
 /// Makes sure that `count` threads wait for work, if the system allows that many.
+/// Reports the board count at success or the count just before the failed reservation.
 #[partial]
-fn staff(count: usize) {
+fn staff(count: usize) -> Result<usize, usize>
+    ensures enough { (n : _) → result ≡ Ok n → count ≤ n }
+    ensures failed { (n : _) → result ≡ Err n → n < count }
+{
     loop {
         let mut board = BOARD.lock();
-        if board.threads >= count {
-            return;
+        let before = board.reserve(count);
+        if before >= count {
+            return Ok(before);
         }
-        board.threads += 1;
         board.unlock();
         if Builder::new().spawn(|| serve()).is_err() {
-            let mut board = BOARD.lock();
-            board.threads = board.threads.saturating_sub(1);
-            return;
+            BOARD.lock().cancel();
+            return Err(before);
         }
     }
 }
 
 /// Tells the threads that look, and wakes up to `count` that sleep.
-fn wake(count: usize) {
+/// The count is of notifications sent, regardless of whether anyone was asleep.
+fn wake(count: usize) -> usize
+    ensures { result ≡ count }
+{
     NEWS.fetch_add(1, Release);
-    for _ in 0..count {
+    let mut sent = 0usize;
+    while sent < count {
         CHANGED.notify_one();
+        sent += 1;
     }
+    sent
 }
 
 /// Runs work for as long as the program lives.
 #[partial]
-fn serve() -> ! {
+fn serve() -> !
+    ensures { ⊥ }
+{
     let mut may_look = true;
     loop {
         let seen = NEWS.load(Acquire);

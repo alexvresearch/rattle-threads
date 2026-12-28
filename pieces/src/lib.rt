@@ -45,7 +45,8 @@ struct Job<'a, T, W: Work<T>> {
 }
 
 impl<'a, T, W: Work<T>> Drop for Job<'a, T, W> {
-    fn drop(&mut self);
+    fn drop(&mut self)
+        panics_only_if { ⊥ };
 }
 
 /// A job may change hands, but it stays the same job.
