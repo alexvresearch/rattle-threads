@@ -150,3 +150,31 @@ impl Pool {
         threads_loops::map_reduce(self.threads, items, &f, &combine)
     }
 }
+
+impl Pool {
+    /// Write f(i) directly into each position of a fresh vector of length len.
+    /// No initial value or copy of an output is needed.
+    #[partial]
+    #[never_panics]
+    pub fn generate<U, F>(&self, len: usize, f: F) -> Vec<U>
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize) -> U + Sync,
+        requires accepts { (index : _) → index < len → F-Fn.pre f index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { Counted (F-Fn.post f) 0 len result }
+    {
+        let mut slots = std::slot::Slots::with_capacity(len);
+        threads_loops::fill_by_index(self.threads, slots.as_mut_slice(), &|i: usize|
+            requires ready { F-Fn.pre f.now i }
+            ensures { (value : _) × (result ≡ Some value) × F-Fn.post f.now i value }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        {
+            let [slot] = std::slot::from_array([f(i)]);
+            slot
+        });
+        slots.into_vec(len)
+    }
+}

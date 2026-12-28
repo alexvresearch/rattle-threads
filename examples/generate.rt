@@ -1,0 +1,13 @@
+//! Extract overlapping windows without first making an empty vector per row.
+use threads::Pool;
+
+fn main() {
+    let samples = [10usize, 14, 18, 13, 11, 17];
+    let width = 3usize;
+    let rows = Pool::new(4).generate(samples.len() - width + 1, |i: usize| {
+        samples[i..i + width].to_vec()
+    });
+    assert_eq!(rows[0], vec![10, 14, 18]);
+    assert_eq!(rows[3], vec![13, 11, 17]);
+    println!("{rows:?}");
+}

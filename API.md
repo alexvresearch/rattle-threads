@@ -24,6 +24,7 @@ passed by value. No call returns before all its work is done.
 | `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
 | `map_owned(items, f)` | The same, but each item moves into its call. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
+| `generate(len, f)` (main, unreleased) | Returns a fresh vector with `f(i)` at each index in `0..len`. Writes directly into the final storage. Zero length makes no calls. |
 | `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |

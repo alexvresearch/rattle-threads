@@ -42,6 +42,9 @@ the matches in order on the caller.
 `Pool::for_callers` plans shared helper capacity for a known number of callers.
 It does not enforce a process limit.
 
+`Pool::generate` writes directly into a fresh vector for indices starting
+at zero. The result needs no initial values.
+
 `Pool::fill_by_index` writes directly into an initialized output slice. Use it when
 you can reuse storage for the results of an indexed loop.
 
@@ -51,7 +54,7 @@ it reports both lengths without mapping a prefix.
 ## Next
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
-2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
+2. Extend direct writes to `map`, `map_owned` and `map_range`. Joining their parts still costs time for large, cheap loops.
 3. Skip work inside a search window when no earlier match can be missed.
 4. Jobs that start more jobs in the same scope.
 5. Compact matches in parallel with per-part counts and checked output offsets.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Pool::generate` writes indexed results directly into a fresh vector, including values that cannot be copied.
 - The [sensor example](examples/sensors/README.md) finds and lists alerts at three thread budgets using local Tensor, Linear Algebra, Compression and Sparse Matrices sources.
 - `Pool::filter_owned` moves matching items into a new vector in input order and requests space for exactly the matches.
 - `Handle::join_with` pairs a scoped job with work on the caller. A pending `try_join` now proves the entire handle model is preserved.

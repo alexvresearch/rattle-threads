@@ -1,0 +1,27 @@
+mod Fresh where
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌
+from Rattle.threads_loops.specs use Counted
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use get_elem?
+from std.List use List, [], map, ◌∷◌
+from std.Path use subst, ◌≡◌
+
+abbrev pub Wrote : {U : Type 0} → (ℕ → U → Type 0) → ℕ → Option U → Type 0
+Wrote {U} post i slot = (value : U) × (slot ≡ Some value) × post i value
+
+pub full : {U : Type 0} (P : ℕ → U → Type 0) (start end : ℕ) (slots : List (Option U))
+    → Counted (Wrote P) start end slots
+    → (i : ℕ) → get_elem? slots i ≡ Some None → ⊥
+full P start end [] _ i bad = absurd (cc only bad)
+full P start end (_ ∷ slots) (_, here, _) zero bad = absurd (cc only (bad, here.1))
+full P start end (_ ∷ slots) (_, _, rest) (suc i) bad = full P (start + 1) end slots rest i bad
+
+-- The vector returned by into_vec has exactly the values written by index.
+pub ordered : {U : Type 0} (P : ℕ → U → Type 0) (start end : ℕ) (slots : List (Option U)) (values : List U)
+    → Counted (Wrote P) start end slots → slots ≡ map Some values → Counted P start end values
+ordered P start end [] [] done _ = done
+ordered P start end [] (_ ∷ _) _ bad = absurd (cc only bad)
+ordered P start end (_ ∷ _) [] _ bad = absurd (cc only bad)
+ordered P start end (slot ∷ slots) (value ∷ values) (bounds, here, rest) same =
+    (bounds, subst (P start) (cc only (here.1, same)) here.2,
+      ordered P (start + 1) end slots values rest (cc only same))

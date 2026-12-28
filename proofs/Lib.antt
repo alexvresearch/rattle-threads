@@ -10,11 +10,13 @@ from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_loops.specs use Counted, Partition
 from Rattle.threads_pieces.specs use Every, Paired, chunk
-from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_left, take-append-drop
+from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_of_length-le, take_left, take-append-drop
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
+use Rattle.threads.crate.proofs.Fresh as fresh
+pub mod Fresh
 pub mod Mutable
 pub mod Batch
 pub mod Weight
@@ -786,3 +788,36 @@ filter-match_count-loop-rest-preserved it =
     let step : matches it.loop-rest.rest.now ≡ cond pair.0.now 1 0 + matches pair.1.now =
         ap matches first in
     record { room = grind default_tactic; exact = grind default_tactic; }
+
+pub looping-impl-Pool-2-generate-closure-1-Fn-call-f-allowed :
+    needs.looping-impl-Pool-2-generate-closure-1-Fn-call-f-allowed-goal
+looping-impl-Pool-2-generate-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+pub looping-impl-Pool-2-generate-into_vec-requires-clause-full :
+    needs.looping-impl-Pool-2-generate-into_vec-requires-clause-full-goal
+looping-impl-Pool-2-generate-into_vec-requires-clause-full g it =
+    let post = g.F-Fn.post it.args.f in
+    let n = length it.as_mut_slice.result.old in
+    let slots = it.borrow-as_mut_slice.new in
+    let size : length slots ≡ it.args.len = grind default_tactic in
+    let same = take_of_length-le slots {i = it.args.len} (omega only size)
+      ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    fresh.full post 0 n (take it.args.len slots)
+      (subst (Counted (fresh.Wrote post) 0 n) (sym same)
+        (counted-post _ (fresh.Wrote post) 0 n it.borrow.new
+          it.fill_by_index.ensures.value (λ i slot witness. witness.lower)))
+
+pub looping-impl-Pool-2-generate-returns : needs.looping-impl-Pool-2-generate-returns-goal
+looping-impl-Pool-2-generate-returns g it =
+    let post = g.F-Fn.post it.args.f in
+    let n = length it.as_mut_slice.result.old in
+    let slots = it.borrow-as_mut_slice.new in
+    let size : length slots ≡ it.args.len = grind default_tactic in
+    let end : n ≡ it.args.len = grind default_tactic in
+    let same = take_of_length-le slots {i = it.args.len} (omega only size)
+      ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    subst (λ len. Counted post 0 len it.into_vec.result) end
+      (fresh.ordered post 0 n it.borrow.new it.into_vec.result
+        (counted-post _ (fresh.Wrote post) 0 n it.borrow.new
+          it.fill_by_index.ensures.value (λ i slot witness. witness.lower))
+        (sym same ∙ it.into_vec.ensures.value))

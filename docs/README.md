@@ -17,6 +17,7 @@
 | A slice with only some items of interest | [`filter_map`](../examples/filter_map.rt) (main, unreleased) |
 | Prices and quantities that must have matching lengths | [`zip_map`](../tests/zip_map.rt) (main, unreleased) |
 | The same work for each item or index | `map`, `map_owned`, `map_range` |
+| A fresh vector of indexed results | [`generate`](../examples/generate.rt) (main, unreleased) |
 | An output slice to reuse for indexed results | `fill_by_index` (main, unreleased) |
 | Items to change | `each_mut` |
 | One result from many items | `map_reduce`, or `fold_chunks` if the order of rounding matters |
@@ -55,6 +56,12 @@ readings at or above a threshold into alerts. Return `Some` with the value
 to keep and `None` to skip a reading. Repeated sensor IDs keep their
 relative order. Use `try_map` instead if an invalid reading should fail
 the batch.
+
+Use `generate(len, f)` to build a fresh vector. The pool divides its storage
+into disjoint slices. It fills them in any order and returns the vector only
+when every slot holds a result. The [sample windows](../examples/generate.rt)
+are vectors themselves, so each can move directly into its place without a
+placeholder or a copy. Like other loops, this can block if a callback blocks.
 
 When you already have room for the answers, pass an initialized slice to
 `fill_by_index`. Workers replace the old values in disjoint chunks, skipping

@@ -1,0 +1,43 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Ticket<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Ticket<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, n: usize) {
+    let mut visits = Vec::new();
+    for _ in 0..n {
+        visits.push(AtomicUsize::new(0));
+    }
+    let drops = AtomicUsize::new(0);
+    {
+        let output = pool.generate(n, |i: usize| {
+            visits[i].fetch_add(1, Relaxed);
+            Ticket(i, &drops)
+        });
+        assert_eq!(output.len(), n);
+        for i in 0..n {
+            assert_eq!(output[i].0, i);
+            assert_eq!(visits[i].load(Relaxed), 1);
+        }
+        assert_eq!(drops.load(Relaxed), 0);
+    }
+    assert_eq!(drops.load(Relaxed), n);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        for n in [0usize, 1, 2, 31, 32, 33, 1027] {
+            check(&pool, n);
+        }
+        let rows = pool.generate(9, |r: usize| pool.generate(13, |c: usize| r * 13 + c));
+        assert_eq!(rows[8][12], 116);
+        println!("budget {budget} fresh output, nested calls and drops ok");
+    }
+}
