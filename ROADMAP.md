@@ -17,6 +17,10 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+`Handle::join_with` collects a scoped job and the result of a caller-local
+closure. Both can borrow, and the local closure can use data that cannot
+move to a worker.
+
 `try_join_all_until_error` waits for a window of up to `pool.threads()`
 jobs before starting the next one. On failure it reports the first error
 in job order and drops all jobs in later windows.

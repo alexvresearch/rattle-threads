@@ -1,0 +1,21 @@
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::new(2);
+    let left = [4usize, 7, 2, 9];
+    let right = [3usize, 1, 8, 5];
+    let mut alerts = Vec::new();
+    let (peak, count) = pool.scope(|scope| {
+        let peak = scope.spawn(|| left.iter().max().copied());
+        peak.join_with(|| {
+            for i in 0usize..right.len() {
+                if right[i] >= 5 { alerts.push(i); }
+            }
+            alerts.len()
+        })
+    });
+    assert_eq!(peak, Some(9));
+    assert_eq!(count, 2);
+    assert_eq!(alerts, vec![2, 3]);
+    println!("left peak {peak:?}, right alert indices {alerts:?}");
+}

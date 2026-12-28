@@ -83,11 +83,19 @@ Except for `each_chunk`, a width of zero means one.
 | `scope(f)` | Calls `f(scope)`, and returns its result once every job of the scope is done. |
 | `scope.spawn(work)` | Starts a job, and gives a `Handle`. With a budget of one, the job runs at once. |
 | `handle.join()` | The job's result. If no thread has begun the job, it runs here. |
-| `handle.try_join()` | `Ok` of the result if it is there, or `Err` of the handle. |
+| `handle.try_join()` | `Ok` of the result if it is there, or `Err` with the same handle to poll or join later. |
+| `handle.join_with(caller)` (main, unreleased) | Runs `caller()` here, then collects the job. Returns `(job_result, caller_result)`. |
 | `together(work)` | Calls `work()` `threads()` times in all, on as many threads as come. |
 
 A handle can also be joined after its scope. Its type is `Handle<Answer<F, T>>`, where `F` is
 the closure, so leave the type out.
+
+[`join_with`](examples/join_with.rt) consumes the handle. The caller's
+closure and its result can stay local to this thread and require no `Send`
+bound. The closure runs even when the job is ready. If the job is still
+pending afterwards, the caller runs it or waits for the worker that took it.
+Keep the two tasks independent. With a budget of one, `spawn` completes
+before the caller's closure starts.
 
 ## Errors
 

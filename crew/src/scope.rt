@@ -252,11 +252,38 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         ensures done { (it : _) → result ≡ Ok it → F-FnOnce.post self.job.1 tt it }
         ensures still { (handle : _) → result ≡ Err handle → handle.job.1 ≡ self.job.1 }
+        ensures unchanged { (handle : _) → result ≡ Err handle → handle ≡ self }
     {
         match self.0.take() {
             Some(result) => Ok(result),
             None => Err(self),
         }
+    }
+
+    /// Run independent work on this caller, then collect the job's answer.
+    /// Neither the caller's closure nor its result needs to be Send.
+    #[partial]
+    pub fn join_with<U, C>(self, caller: C) -> (T, U)
+    where
+        U: Drop,
+        C: Drop + FnOnce<0>() -> U,
+        requires accepts { F-FnOnce.pre self.job.1 tt }
+        requires caller_accepts { C-FnOnce.pre caller tt }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires caller_never_panics { (call : _) (it : _) → C-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires caller_drops { (call : _) (it : _) → C-Drop.drop-allows call it panic → ⊥ }
+        requires local_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures job { F-FnOnce.post self.job.1 tt result.0 }
+        ensures local { C-FnOnce.post caller tt result.1 }
+    {
+        let local = caller();
+        let answer = match self.try_join() {
+            Ok(answer) => answer,
+            Err(pending) => pending.join(),
+        };
+        (answer, local)
     }
 
     /// The job's result. If no thread has begun it, it runs here.

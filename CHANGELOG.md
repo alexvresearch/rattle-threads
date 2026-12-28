@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Handle::join_with` pairs a scoped job with work on the caller. A pending `try_join` now proves the entire handle model is preserved.
 - `Pool::try_join_all_until_error` finishes the failing window and drops unstarted jobs. `try_join_all` still runs every job.
 - `try_map_until_error` and `try_map_in_place_until_error` skip later windows after an error. The in-place method keeps the original vector on failure.
 - `Pool::find_index`, `any` and `all` search a slice and skip later windows once the answer is known.

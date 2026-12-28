@@ -1,0 +1,93 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
+use std::thread;
+use threads::Pool;
+
+struct Tracked<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+// Only the scope owner releases this gate. It never waits for a worker.
+// At budget one spawn runs inline, so this case needs a larger budget.
+fn pending(pool: &Pool) {
+    let released = AtomicBool::new(false);
+    let calls = AtomicUsize::new(0);
+    let answer = pool.scope(|scope| {
+        let mut handle = scope.spawn(|| {
+            calls.fetch_add(1, Relaxed);
+            while !released.load(Acquire) {
+                thread::yield_now();
+            }
+            42usize
+        });
+        for _ in 0usize..3 {
+            handle = match handle.try_join() {
+                Err(again) => again,
+                Ok(_) => panic!("job cannot finish before release"),
+            };
+        }
+        released.store(true, Release);
+        handle.join_with(|| 7usize)
+    });
+    assert_eq!(answer, (42, 7));
+    assert_eq!(calls.load(Relaxed), 1);
+}
+
+fn race(pool: &Pool) {
+    let calls = AtomicUsize::new(0);
+    let captures = AtomicUsize::new(0);
+    let jobs = AtomicUsize::new(0);
+    let locals = AtomicUsize::new(0);
+    let mut local_calls = 0usize;
+    let count = 128usize;
+    for i in 0usize..count {
+        let capture = Tracked(i, &captures);
+        let called = &calls;
+        let dropped = &jobs;
+        let (job, local) = pool.scope(|scope| {
+            let handle = scope.spawn(move || {
+                called.fetch_add(1, Relaxed);
+                let answer = Tracked(capture.0, dropped);
+                drop(capture);
+                answer
+            });
+            handle.join_with(|| {
+                local_calls += 1;
+                Tracked(i + 1, &locals)
+            })
+        });
+        assert_eq!((job.0, local.0), (i, i + 1));
+        assert_eq!(jobs.load(Relaxed), i);
+        assert_eq!(locals.load(Relaxed), i);
+    }
+    assert_eq!(local_calls, count);
+    assert_eq!(calls.load(Relaxed), count);
+    assert_eq!(captures.load(Relaxed), count);
+    assert_eq!(jobs.load(Relaxed), count);
+    assert_eq!(locals.load(Relaxed), count);
+}
+
+fn main() {
+    let text = String::from("wind rain");
+    for budget in [0usize, 1, 2, 4] {
+        let pool = Pool::new(budget);
+        let ready = pool.scope(|scope| scope.spawn(|| text.len()));
+        assert_eq!(ready.try_join().ok(), Some(9));
+        let late = pool.scope(|scope| scope.spawn(|| text.len()));
+        assert_eq!(late.join_with(|| text.to_uppercase()), (9, String::from("WIND RAIN")));
+        let nested = pool.scope(|scope| {
+            scope.spawn(|| 1usize).join_with(|| pool.scope(|inner| {
+                inner.spawn(|| 2usize).join_with(|| 3usize)
+            }))
+        });
+        assert_eq!(nested, (1, (2, 3)));
+        if pool.threads() > 1 {
+            pending(&pool);
+        }
+        race(&pool);
+        println!("budget {budget} caller work, borrowed joins, nesting and drops ok");
+    }
+}
