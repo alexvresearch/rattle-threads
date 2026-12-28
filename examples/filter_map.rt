@@ -1,0 +1,13 @@
+use threads::Pool;
+
+fn main() {
+    // Produce an alert for every sensor at or above the warning threshold.
+    let readings = [(41usize, 79), (12, 83), (9, 62), (20, 80), (12, 95)];
+    let pool = Pool::new(3);
+    let alerts = pool.filter_map(&readings, |reading: &(usize, usize)| {
+        let (sensor, temperature) = *reading;
+        if temperature >= 80 { Some((sensor, temperature - 80)) } else { None }
+    });
+    assert_eq!(alerts, vec![(12, 3), (20, 0), (12, 15)]);
+    println!("sensor and degrees over threshold {alerts:?}");
+}

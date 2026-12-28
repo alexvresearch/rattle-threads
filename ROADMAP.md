@@ -17,6 +17,9 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+`Pool::filter_map` makes a decision per item on the shared pool and collects
+the matches in order on the caller.
+
 `Pool::for_callers` plans shared helper capacity for a known number of callers.
 It does not enforce a process limit.
 
@@ -32,5 +35,5 @@ it reports both lengths without mapping a prefix.
 2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
 3. Stop early: `any`, `all`, `find`, and errors that skip the rest.
 4. Jobs that start more jobs in the same scope.
-5. Stable `filter` over a slice.
+5. Compact matches in parallel with per-part counts and checked output offsets.
 6. Sorting. Until then, Rattle Parallel has it.

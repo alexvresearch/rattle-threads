@@ -1,9 +1,10 @@
 from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use None, Option, Some
 from native.Bool use eqb, leb
 from std.Bool use Bool, cond, ◌&&◌, ◌||◌
 from RattleOwnership.References use MutValue
 from native.List use length, take, drop
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 -- Thread the accumulator through the merge calls in input order.
@@ -57,3 +58,12 @@ Weighted slots start (part ∷ parts) items =
     (0 < slots) × (part.0 ≡ start) × (part.0 < part.1)
     × (part.1 + length tail ≡ start + length items)
     × Weighted (slots - 1) part.1 parts tail
+
+-- Each decision contributes either no item or one item in input order.
+abbrev pub emitted : {U : Type 0} → Option U → List U
+emitted None = []
+emitted (Some x) = [ x ]
+
+abbrev pub kept : {U : Type 0} → List (Option U) → List U
+kept [] = []
+kept (x ∷ xs) = emitted x ++ kept xs

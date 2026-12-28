@@ -12,6 +12,7 @@
 
 | You have | Use |
 | --- | --- |
+| A slice with only some items of interest | [`filter_map`](../examples/filter_map.rt) (main, unreleased) |
 | Prices and quantities that must have matching lengths | [`zip_map`](../tests/zip_map.rt) (main, unreleased) |
 | The same work for each item or index | `map`, `map_owned`, `map_range` |
 | An output slice to reuse for indexed results | `fill_by_index` (main, unreleased) |
@@ -22,6 +23,12 @@
 | Several different things, or a number that you only learn as you go | `scope` |
 | A list of closures that own their data | `join_all` |
 | Work that can fail | The same names with `try_` |
+
+The [sensor example](../examples/filter_map.rt) uses `filter_map` to turn
+readings at or above a threshold into alerts. Return `Some` with the value
+to keep and `None` to skip a reading. Repeated sensor IDs keep their
+relative order. Use `try_map` instead if an invalid reading should fail
+the batch.
 
 When you already have room for the answers, pass an initialized slice to
 `fill_by_index`. Workers replace the old values in disjoint chunks, skipping

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use Chunks, Fold, Weighted, cost, more, suffix
+from Rattle.threads.specs use kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
 from std.Bool use true, false
 use Rattle.threads.crate.proofs.Batch as batch
@@ -459,3 +459,35 @@ zip-impl-Pool-zip_map-returns-clause-success g it = λ values returned.
       (subst (λ n. Counted post 0 n it.map_range.result) end
         (counted-post _ post 0 (max 0 it.len-3.result) it.map_range.result
           it.map_range.ensures.value (λ i out witness. witness.lower))))
+
+pub filter-compact-loop-decision-preserved : needs.filter-compact-loop-decision-preserved-goal
+filter-compact-loop-decision-preserved g it =
+    let decision = it.in-Some.field-0 in
+    let rest = it.borrow-next.new in
+    let first : it.loop-decision.decision-iterator ≡ decision ∷ rest = grind default_tactic in
+    record {
+      all = ap (λ xs. xs ++ kept rest) it.emit.ensures.value
+        ∙ append_assoc it.loop-decision.values (emitted decision) (kept rest)
+        ∙ ap (λ ds. it.loop-decision.values ++ kept ds) (sym first)
+        ∙ it.loop-decision.invariant.all;
+    }
+
+pub filter-compact-returns : needs.filter-compact-returns-goal
+filter-compact-returns g it =
+    let none : it.loop-decision.decision-iterator ≡ [] = grind default_tactic in
+    sym (append-nil it.loop-decision.values)
+      ∙ ap (λ ds. it.loop-decision.values ++ kept ds) (sym none)
+      ∙ it.loop-decision.invariant.all
+
+pub filter-impl-Pool-filter_map-returns : needs.filter-impl-Pool-filter_map-returns-goal
+filter-impl-Pool-filter_map-returns g it =
+    (it.map.result, it.map.ensures.value, it.compact.ensures.value)
+
+pub filter-emit-returns : needs.filter-emit-returns-goal
+filter-emit-returns g it =
+    elim it.after-match-decision.branch [
+      | inl present ↦ present.push.ensures.value
+          ∙ ap (λ d. it.args.values.old ++ emitted d) (sym present.in-Some.is)
+      | inr absent ↦ absent.end-values ∙ sym (append-nil it.args.values.old)
+          ∙ ap (λ d. it.args.values.old ++ emitted d) (sym absent.in-None.is)
+    ]

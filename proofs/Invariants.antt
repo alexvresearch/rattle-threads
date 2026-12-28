@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use Chunks, Fold, Weighted, cost, progress, suffix, threshold
+from Rattle.threads.specs use kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -99,5 +99,12 @@ weighted-impl-Pool-weighted_chunks = record {
     done : (tail : _) → Weighted now.slots now.start tail now.rest.now
       → Weighted (min now.args.self.now.threads (length now.args.costs.now))
           0 (now.chunks ++ tail) now.args.costs.now;
+  };
+}
+
+abbrev pub filter-compact : (g : _) → goal.filter-compact-given {0} g
+filter-compact g = record {
+  loop-decision = λ now. record {
+    all : now.values ++ kept now.decision-iterator ≡ kept now.args.decisions;
   };
 }

@@ -1,0 +1,51 @@
+ghost { from Rattle.threads.specs use emitted, kept };
+ghost { from Rattle.threads_pieces.specs use Every, Paired };
+ghost { from std.List use List, ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+impl Pool {
+    /// Keep the values returned as Some, in input order. Visit every item.
+    #[partial]
+    #[never_panics]
+    pub fn filter_map<T, U, F>(&self, items: &[T], f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&T) -> Option<U> + Sync,
+        requires accepts { Every (λ it. F-Fn.pre f (record { now = it })) items.now }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures {
+            (decisions : List _) × Paired (λ item answer. F-Fn.post f (record { now = item }) answer)
+                items.now decisions × (result ≡ kept decisions)
+        }
+    {
+        compact(threads_loops::map(self.threads, items, &f))
+    }
+}
+
+#[never_panics]
+fn compact<U: Drop>(decisions: Vec<Option<U>>) -> Vec<U>
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { result ≡ kept decisions }
+{
+    let mut values = Vec::new();
+    for decision in decisions {
+        emit(&mut values, decision);
+    }
+    values
+}
+
+#[inline]
+#[never_panics]
+fn emit<U: Drop>(values: &mut Vec<U>, decision: Option<U>)
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { values.new ≡ values.old ++ emitted decision }
+{
+    if let Some(value) = decision {
+        values.push(value);
+    }
+}

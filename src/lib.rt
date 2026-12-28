@@ -9,6 +9,7 @@ ghost { from Prim.Native.Nat use max, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_pieces.specs use Paired };
 
 mod fallible;
+mod filter;
 mod batch;
 mod fold;
 mod chunks_mut;

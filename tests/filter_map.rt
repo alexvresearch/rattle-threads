@@ -1,0 +1,53 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Hit<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Hit<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn compare(pool: &Pool, len: usize, step: usize) {
+    let items: Vec<_> = (0usize..len).collect();
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    {
+        let hits = pool.filter_map(&items, |i: &usize| {
+            calls[*i].fetch_add(1, Relaxed);
+            if step != 0 && *i % step == 0 { Some(Hit(*i, &drops[*i])) } else { None }
+        });
+        let mut next = 0usize;
+        for i in 0usize..len {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(drops[i].load(Relaxed), 0);
+            if step != 0 && i % step == 0 {
+                assert_eq!(hits[next].0, i);
+                next += 1;
+            }
+        }
+        assert_eq!(hits.len(), next);
+    }
+    for i in 0usize..len {
+        let expected = if step != 0 && i % step == 0 { 1 } else { 0 };
+        assert_eq!(drops[i].load(Relaxed), expected);
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        let items = [3usize, 4, 3, 6, 1];
+        let kept = pool.filter_map(&items, |x: &usize| {
+            if *x % 2 == 1 { Some(*x * 10) } else { None }
+        });
+        assert_eq!(kept, vec![30, 30, 10]);
+        for len in [0usize, 1, 31, 32, 33, 1027] {
+            for step in [0usize, 1, 2, 19] {
+                compare(&pool, len, step);
+            }
+        }
+        println!("budget {budget} ordered matches, calls and drops ok");
+    }
+}
