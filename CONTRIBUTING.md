@@ -38,13 +38,14 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 43 `pub fn` definitions across the four library crates have proved postconditions.
+All 44 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
 
 | Part | What is proved |
 | --- | --- |
+| `for_callers` | Rejects exactly zero callers and caller counts above the budget. Otherwise callers plus the requested helpers equal the budget. The calculation terminates. |
 | [Loops](loops/specs/Lib.antt) | There is one result for each item or index, in order, and it is what the callback gave for that one |
 | `zip_map` | Each output belongs to the pair at its index. A mismatch reports both lengths and requires no accepted callback inputs. |
 | `map_reduce` | The result combines all the mapped items in their order, in groups of neighbors |
@@ -67,18 +68,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 93 function declarations. Tests and examples are separate.
+The four library source trees contain 94 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 43 | Explicit result or state postconditions |
+| Public definitions | 44 | Explicit result or state postconditions |
 | Private helpers with result or state contracts | 43 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 88 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 89 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

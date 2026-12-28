@@ -5,7 +5,7 @@ ghost { from native.List use length, get_elem? };
 ghost { from std.List use [], ◌∷◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
-ghost { from Prim.Native.Nat use max, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use max, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.threads_pieces.specs use Paired };
 
 mod fallible;
@@ -34,6 +34,24 @@ impl Pool {
         ensures budget { result.threads ≡ max threads 1 }
     {
         Self { threads: threads.max(1) }
+    }
+
+    /// Size a shared pool for simultaneous callers within a total thread budget.
+    /// Each caller counts once. All callers share the remaining helpers.
+    /// Return None for zero callers or more callers than the budget allows.
+    #[never_panics]
+    pub fn for_callers(total: usize, callers: usize) -> Option<Self>
+        ensures invalid { result ≡ None → (callers ≡ 0) ⊎ (total < callers) }
+        ensures budget {
+            (pool : _) → result ≡ Some pool → (0 < callers) × (callers ≤ total)
+            × (pool.threads ≡ total - callers + 1)
+            × (callers + (pool.threads - 1) ≡ total)
+        }
+    {
+        if callers == 0 || callers > total {
+            return None;
+        }
+        Some(Self::new(total - callers + 1))
     }
 
     /// One thread for each processor that this one may run on, or one if the

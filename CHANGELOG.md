@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `Pool::for_callers` checks a total budget and sizes the shared helper group for simultaneous callers.
 - `Pool::zip_map` maps two slices in order and reports both lengths before any callback if they differ.
 - `Pool::fill_by_index` writes indexed results straight into a caller's slice.
 - Proofs now cover worker reservations, spin outcomes and the transfer of jobs and answers under the lock.

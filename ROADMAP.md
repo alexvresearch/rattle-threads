@@ -17,6 +17,9 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+`Pool::for_callers` plans shared helper capacity for a known number of callers.
+It does not enforce a process limit.
+
 `Pool::fill_by_index` writes directly into an initialized output slice. Use it when
 you can reuse storage for the results of an indexed loop.
 

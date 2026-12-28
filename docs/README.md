@@ -41,6 +41,20 @@ pool. If two threads call a pool of four at the same time, they share the same t
 `Pool::available()` asks the system how many processors this thread may use. In a container
 with a processor quota, set the number yourself.
 
+On main (unreleased), use `Pool::for_callers(total, callers)` when several
+request handlers can run at once. For a container with six CPU slots and four
+simultaneous callers, `Pool::for_callers(6, 4)` gives a pool with
+`threads() == 3`. Each call counts its own caller and can ask for the same
+two shared helpers. When callers fill every slot, each call has a budget of
+one. Zero callers or more callers than slots give `None`. Reduce simultaneous
+requests before retrying if they exceed the budget.
+
+This calculation starts no threads and reserves no CPUs. It cannot limit
+other pools or stop additional callers. If a helper fails to start, the
+caller can take the remaining work. Keep tasks independent so a caller
+can run them one after another. The [two-caller example](../examples/for_callers.rt)
+checks both batches against their expected prices.
+
 In a scope, the budget says how many threads are kept ready. If another call has started
 more, those may take the scope's jobs too.
 

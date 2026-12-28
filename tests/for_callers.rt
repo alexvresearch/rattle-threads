@@ -1,0 +1,30 @@
+use threads::Pool;
+
+fn check(total: usize, callers: usize) {
+    match Pool::for_callers(total, callers) {
+        None => assert!(callers == 0 || callers > total),
+        Some(pool) => {
+            assert!(callers > 0 && callers <= total);
+            assert_eq!(pool.threads() - 1, total - callers);
+            if callers == 1 {
+                assert_eq!(pool.threads(), Pool::new(total).threads());
+            }
+        }
+    }
+}
+
+fn main() {
+    assert_eq!(Pool::for_callers(6, 4).unwrap().threads(), 3);
+    assert_eq!(Pool::new(0).threads(), 1);
+    for total in 0usize..33 {
+        for callers in 0usize..35 {
+            check(total, callers);
+        }
+    }
+    for total in [0usize, 1, usize::MAX - 1, usize::MAX] {
+        for callers in [0usize, 1, 2, usize::MAX - 1, usize::MAX] {
+            check(total, callers);
+        }
+    }
+    println!("shared helper budgets and invalid plans ok");
+}

@@ -1,0 +1,19 @@
+use std::thread;
+use threads::Pool;
+
+fn main() {
+    // Two request handlers share the helpers left over from four CPUs.
+    let Some(pool) = Pool::for_callers(4, 2) else {
+        println!("each caller needs a CPU slot");
+        return;
+    };
+    let morning = [12usize, 18, 30];
+    let evening = [7usize, 9, 24];
+    let (a, b) = thread::join(
+        || pool.map(&morning, |n: &usize| *n * 100),
+        || pool.map(&evening, |n: &usize| *n * 100),
+    );
+    assert_eq!(a, vec![1200, 1800, 3000]);
+    assert_eq!(b, vec![700, 900, 2400]);
+    println!("morning cents {a:?}, evening cents {b:?}");
+}

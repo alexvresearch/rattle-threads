@@ -10,6 +10,7 @@ passed by value. No call returns before all its work is done.
 | Call | Result |
 | --- | --- |
 | `Pool::new(threads)` | A budget that includes the caller. Zero means one. This starts no threads. |
+| `Pool::for_callers(total, callers)` (main, unreleased) | `None` for zero callers or more callers than slots. Otherwise `Some(pool)` with `pool.threads() == total - callers + 1`. Starts no threads. [Sizing shared workers](docs/README.md#choose-a-budget) |
 | `Pool::available()` | One thread for each processor that this one may use, or one if the system doesn't say. A container's processor quota isn't counted. |
 | `pool.threads()` | The budget, at least one. |
 
