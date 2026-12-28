@@ -2,7 +2,7 @@
 
 The references are `std::thread::scope` and Rayon.
 
-## Available today
+## Released in 0.1.1
 
 | Part | Supported | Limits |
 | --- | --- | --- |
@@ -16,6 +16,10 @@ The references are `std::thread::scope` and Rayon.
 It runs on x86-64 Linux.
 
 ## On main (unreleased)
+
+`try_join_all_until_error` waits for a window of up to `pool.threads()`
+jobs before starting the next one. On failure it reports the first error
+in job order and drops all jobs in later windows.
 
 `try_map_until_error` and `try_map_in_place_until_error` skip later windows
 after a failure. The [balance example](examples/try_map_until_error.rt)
@@ -40,7 +44,7 @@ it reports both lengths without mapping a prefix.
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
 2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
-3. Skip work inside a search window and let batches of jobs skip later windows after an error.
+3. Skip work inside a search window when no earlier match can be missed.
 4. Jobs that start more jobs in the same scope.
 5. Compact matches in parallel with per-part counts and checked output offsets.
 6. Sorting. Until then, Rattle Parallel has it.

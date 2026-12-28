@@ -78,4 +78,48 @@ impl Pool {
             Err(bad) => Err(bad),
         }
     }
+
+    /// Finish each window of up to threads() jobs before starting the next.
+    /// On failure, return the lowest failing index and drop unstarted jobs.
+    #[partial]
+    #[never_panics]
+    pub fn try_join_all_until_error<U, E, F>(&self, jobs: Vec<F>) -> Result<Vec<U>, (usize, E)>
+    where
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + FnOnce<0>() -> Result<U, E> + Send,
+        requires accepts { Every (λ job. F-FnOnce.pre job tt) jobs }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires job_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires answer_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures success {
+            (values : _) → result ≡ Ok values →
+              Paired (λ job value. F-FnOnce.post job tt (Ok value)) jobs values
+        }
+        ensures failure {
+            (bad : _) → result ≡ Err bad →
+              FirstError (λ job out. F-FnOnce.post job tt out) 0 jobs bad
+        }
+    {
+        let mut left = jobs.len();
+        let mut window = Vec::new();
+        let mut values = Vec::new();
+        for job in jobs {
+            window.push(job);
+            left -= 1;
+            if left > 0 && window.len() < self.threads {
+                continue;
+            }
+            let answers = self.join_all(window);
+            window = Vec::new();
+            for answer in answers {
+                match answer {
+                    Ok(value) => values.push(value),
+                    Err(error) => return Err((values.len(), error)),
+                }
+            }
+        }
+        Ok(values)
+    }
 }

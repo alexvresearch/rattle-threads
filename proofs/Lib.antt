@@ -624,3 +624,110 @@ early-impl-Pool-try_map_until_error-returns-clause-success g it = λ values retu
     let same : it.loop-rest.values ≡ values = cc only returned in
     subst (Paired post it.args.items.now) (append-nil it.loop-rest.values ∙ same)
       (it.loop-rest.invariant.success [] (rw empty tt))
+
+-- Moving the next closure into a window leaves the order of unprocessed jobs intact.
+queue-step : {F : Type 0} (before jobs window : List F) (job : F) (rest : List F)
+    → window ≡ before ++ [ job ] → jobs ≡ job ∷ rest → window ++ rest ≡ before ++ jobs
+queue-step before jobs window job rest push first =
+    ap (λ xs. xs ++ rest) push ∙ append_assoc before [ job ] rest
+      ∙ ap (λ xs. before ++ xs) (sym first)
+
+pub early-impl-Pool-try_join_all_until_error-loop-job-preserved :
+    needs.early-impl-Pool-try_join_all_until_error-loop-job-preserved-goal
+early-impl-Pool-try_join_all_until_error-loop-job-preserved g it =
+    let at = it.loop-job.invariant in
+    let pre : g.F.Value → Type 0 = λ job. g.F-FnOnce.pre job tt in
+    let window = it.borrow-push.new in
+    let rest = it.borrow-next.new in
+    let job = it.in-Some.field-0 in
+    let first : it.loop-job.job-iterator ≡ job ∷ rest = grind default_tactic in
+    let same = queue-step it.loop-job.window it.loop-job.job-iterator window job rest
+      it.push.ensures.value first in
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job answer. g.F-FnOnce.post job tt answer in
+    let successful : g.F.Value → g.U.Value → Type 0 = λ job value. post job (Ok value) in
+    record {
+      left = omega only (it.left.is, at.left, ap length first);
+      drained = λ noneLeft. absurd (omega only (it.if-left-gt0.is, noneLeft));
+      ready = subst (Every pre) (sym same) at.ready;
+      success = λ more later. at.success more
+        (subst (λ xs. Paired successful xs more) same later);
+      failure = λ bad later. at.failure bad
+        (subst (λ xs. FirstError post (length it.loop-job.values) xs bad) same later);
+    }
+
+pub early-impl-Pool-try_join_all_until_error-join_all-answers-requires-clause-accepts :
+    needs.early-impl-Pool-try_join_all_until_error-join_all-answers-requires-clause-accepts-goal
+early-impl-Pool-try_join_all_until_error-join_all-answers-requires-clause-accepts g it =
+    let at = it.loop-job.invariant in
+    let pre : g.F.Value → Type 0 = λ job. g.F-FnOnce.pre job tt in
+    let window = it.borrow-push.new in
+    let rest = it.borrow-next.new in
+    let job = it.in-Some.field-0 in
+    let first : it.loop-job.job-iterator ≡ job ∷ rest = grind default_tactic in
+    let same = queue-step it.loop-job.window it.loop-job.job-iterator window job rest
+      it.push.ensures.value first in
+    (search-ready pre window rest (subst (Every pre) (sym same) at.ready)).0
+
+pub early-impl-Pool-try_join_all_until_error-loop-answer-init :
+    needs.early-impl-Pool-try_join_all_until_error-loop-answer-init-goal
+early-impl-Pool-try_join_all_until_error-loop-answer-init g it =
+    let at = it.loop-job.invariant in
+    let pre : g.F.Value → Type 0 = λ job. g.F-FnOnce.pre job tt in
+    let window = it.borrow-push.new in
+    let rest = it.borrow-next.new in
+    let job = it.in-Some.field-0 in
+    let first : it.loop-job.job-iterator ≡ job ∷ rest = grind default_tactic in
+    let same = queue-step it.loop-job.window it.loop-job.job-iterator window job rest
+      it.push.ensures.value first in
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job answer. g.F-FnOnce.post job tt answer in
+    let successful : g.F.Value → g.U.Value → Type 0 = λ job value. post job (Ok value) in
+    let answers : it.into_iter-2.result ≡ it.join_all-answers.result = grind default_tactic in
+    record {
+      pending = window;
+      paired = subst (Paired post window) (sym answers) it.join_all-answers.ensures.value;
+      ready = (search-ready pre window rest (subst (Every pre) (sym same) at.ready)).1;
+      success = λ more later. at.success more
+        (subst (λ xs. Paired successful xs more) same later);
+      failure = λ bad later. at.failure bad
+        (subst (λ xs. FirstError post (length it.loop-job.values) xs bad) same later);
+    }
+
+pub early-impl-Pool-try_join_all_until_error-loop-answer-preserved :
+    needs.early-impl-Pool-try_join_all_until_error-loop-answer-preserved-goal
+early-impl-Pool-try_join_all_until_error-loop-answer-preserved g it =
+    let post : g.F.Value → Result g.U.Value g.E.Value → Type 0 = λ job answer. g.F-FnOnce.post job tt answer in
+    let successful : g.F.Value → g.U.Value → Type 0 = λ job value. post job (Ok value) in
+    let at = it.loop-answer.invariant in
+    let before = it.loop-answer.values in
+    let value = it.in-Ok.field-0 in
+    let rest = it.borrow-next.new in
+    let first : it.loop-answer.answer-iterator ≡ Ok value ∷ it.borrow-next-2.new = grind default_tactic in
+    let step = search-head post at.pending (Ok value) it.borrow-next-2.new
+        (subst (Paired post at.pending) first at.paired) in
+    let count = ap length it.push-in-Ok.ensures.value ∙ pushed-size before value in
+    record {
+      pending = step.1;
+      paired = step.4;
+      ready = at.ready;
+      success = λ more later.
+        subst (Paired successful it.args.jobs)
+          (sym (ap (λ xs. xs ++ more) it.push-in-Ok.ensures.value ∙ append_assoc before [ value ] more))
+          (at.success (value ∷ more)
+            (subst (λ xs. Paired successful (xs ++ rest) (value ∷ more))
+              (sym step.2) (step.3, later)));
+      failure = λ bad later. at.failure bad
+        (subst (λ xs. FirstError post (length before) (xs ++ rest) bad) (sym step.2)
+          (inr (value, step.3, subst (λ n. FirstError post n (step.1 ++ rest) bad) count later)));
+    }
+
+pub early-impl-Pool-try_join_all_until_error-returns-clause-success :
+    needs.early-impl-Pool-try_join_all_until_error-returns-clause-success-goal
+early-impl-Pool-try_join_all_until_error-returns-clause-success g it =
+  λ values returned.
+    let post : g.F.Value → g.U.Value → Type 0 = λ job value. g.F-FnOnce.post job tt (Ok value) in
+    let empty : it.loop-job.job-iterator ≡ [] = grind default_tactic in
+    let drained = it.loop-job.invariant.drained (it.loop-job.invariant.left ∙ ap length empty) in
+    let none = ap (λ xs. it.loop-job.window ++ xs) empty ∙ append-nil it.loop-job.window ∙ drained in
+    let same : it.loop-job.values ≡ values = cc only returned in
+    subst (Paired post it.args.jobs) (append-nil it.loop-job.values ∙ same)
+      (it.loop-job.invariant.success [] (rw none tt))

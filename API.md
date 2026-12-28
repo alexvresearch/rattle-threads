@@ -104,10 +104,18 @@ The calls above run all work even after an error. The lowest index wins.
 
 | Call | Result |
 | --- | --- |
+| `try_join_all_until_error(jobs)` | `Ok(values)` in job order or `Err((index, error))` for the lowest failing index. An empty job vector gives an empty result vector. |
 | `try_map_until_error(&items, f)` | `Ok(values)` in input order or `Err((index, error))` for the lowest failing index in the slice. Empty input gives an empty vector. |
 | `try_map_in_place_until_error(&mut items, f)` | `Ok(())` after replacing the entire vector or the same indexed error with the vector unchanged. |
 
-Both methods run one window at a time, like [search](#search-main-unreleased).
+The batch call takes a vector of one-shot closures of the same type. It
+submits up to `pool.threads()` jobs at a time and waits for the entire
+window before checking its answers. On failure it drops jobs in later windows
+without calling them, along with every successful value and every other
+error. Jobs in the failed window can run in any order. At a budget of one,
+the first failure stops the batch immediately. Job effects are permanent.
+
+The two map methods run one window at a time, like [search](#search-main-unreleased).
 A budget of one stops at the first failure. Larger budgets run the entire
 current window of up to 1,024 items, even if its first item fails. Later
 windows never start after an error. Callbacks within a window may run in

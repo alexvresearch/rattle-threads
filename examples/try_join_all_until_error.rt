@@ -1,0 +1,14 @@
+use threads::Pool;
+
+fn main() {
+    // Stop submitting orders after a window contains an invalid quantity.
+    let mut jobs = Vec::new();
+    for (order, count) in [(42usize, 3usize), (11, 0), (35, 8), (98, 1)] {
+        jobs.push(move || {
+            if count == 0 { Err(order) } else { Ok(count * 25) }
+        });
+    }
+    let result = Pool::new(2).try_join_all_until_error(jobs);
+    assert_eq!(result, Err((1, 11)));
+    println!("first invalid order (position, order ID) {result:?}");
+}

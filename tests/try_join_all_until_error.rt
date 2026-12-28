@@ -1,0 +1,75 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Tracked<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, count: usize, first: usize) {
+    let mut calls = vec![0usize; count];
+    let captures: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let answers: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let delay = AtomicUsize::new(0);
+    let width = pool.threads();
+    let end = ((first / width + 1) * width).min(count);
+    {
+        let mut jobs = Vec::new();
+        for (i, attempts) in calls.iter_mut().enumerate() {
+            let capture = Tracked(i, &captures[i]);
+            let drops = &answers[i];
+            let work = &delay;
+            jobs.push(move || {
+                *attempts += 1;
+                if i == first {
+                    for _ in 0usize..1024 {
+                        work.fetch_add(1, Relaxed);
+                    }
+                }
+                let answer = Tracked(capture.0 * 3, drops);
+                drop(capture);
+                if i == first || i == first + 1 { Err(answer) } else { Ok(answer) }
+            });
+        }
+        let result = pool.try_join_all_until_error(jobs);
+        assert_eq!(delay.load(Relaxed), if first < count { 1024 } else { 0 });
+        for i in 0usize..count {
+            assert_eq!(calls[i], if i < end { 1 } else { 0 });
+            assert_eq!(captures[i].load(Relaxed), 1);
+            let discarded = first < count && i < end && i != first;
+            assert_eq!(answers[i].load(Relaxed), if discarded { 1 } else { 0 });
+        }
+        match result {
+            Ok(values) => {
+                assert_eq!(first, count);
+                assert_eq!(values.len(), count);
+                for i in 0usize..count {
+                    assert_eq!(values[i].0, i * 3);
+                }
+            }
+            Err((i, error)) => {
+                assert_eq!(i, first);
+                assert_eq!(error.0, first * 3);
+            }
+        }
+    }
+    for i in 0usize..count {
+        assert_eq!(answers[i].load(Relaxed), if i < end { 1 } else { 0 });
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 3, 4, 8] {
+        let pool = Pool::new(budget);
+        let width = pool.threads();
+        for count in [0usize, 1, width - 1, width, width + 1, width * 3 + 1] {
+            for first in 0usize..=count {
+                check(&pool, count, first);
+            }
+        }
+        println!("budget {budget} ordered windows, skipped jobs and drops ok");
+    }
+}

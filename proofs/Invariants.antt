@@ -5,7 +5,7 @@ from Rattle.threads.specs use FirstError, First, kept, Chunks, Fold, Weighted, c
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
-from std.List use List, map, ◌++◌
+from std.List use List, [], map, ◌++◌
 from std.Path use ◌≡◌
 
 -- The unconsumed answers still follow a prefix of successes in input order.
@@ -167,5 +167,32 @@ early-impl-Pool-try_map_until_error g = record {
         (length now.values) (pending ++ now.tail.now) bad →
       FirstError (λ item out. g.F-Fn.post now.args.f (record { now = item }) out)
         0 now.args.items.now bad;
+  };
+}
+
+-- The active window precedes all jobs that have not yet been moved.
+abbrev pub early-impl-Pool-try_join_all_until_error : (g : _) → goal.early-impl-Pool-try_join_all_until_error-given {0} g
+early-impl-Pool-try_join_all_until_error g = record {
+  loop-job = λ now. record {
+    left : now.left ≡ length now.job-iterator;
+    drained : now.left ≡ 0 → now.window ≡ [];
+    ready : Every (λ job. g.F-FnOnce.pre job tt) (now.window ++ now.job-iterator);
+    success : (more : List g.U.Value) →
+      Paired (λ job value. g.F-FnOnce.post job tt (Ok value)) (now.window ++ now.job-iterator) more →
+      Paired (λ job value. g.F-FnOnce.post job tt (Ok value)) now.args.jobs (now.values ++ more);
+    failure : (bad : _) →
+      FirstError (λ job out. g.F-FnOnce.post job tt out) (length now.values) (now.window ++ now.job-iterator) bad →
+      FirstError (λ job out. g.F-FnOnce.post job tt out) 0 now.args.jobs bad;
+  };
+  loop-answer = λ now. record {
+    pending : List g.F.Value;
+    paired : Paired (λ job out. g.F-FnOnce.post job tt out) pending now.answer-iterator;
+    ready : Every (λ job. g.F-FnOnce.pre job tt) now.job-iterator;
+    success : (more : List g.U.Value) →
+      Paired (λ job value. g.F-FnOnce.post job tt (Ok value)) (pending ++ now.job-iterator) more →
+      Paired (λ job value. g.F-FnOnce.post job tt (Ok value)) now.args.jobs (now.values ++ more);
+    failure : (bad : _) →
+      FirstError (λ job out. g.F-FnOnce.post job tt out) (length now.values) (pending ++ now.job-iterator) bad →
+      FirstError (λ job out. g.F-FnOnce.post job tt out) 0 now.args.jobs bad;
   };
 }
