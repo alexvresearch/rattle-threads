@@ -2,15 +2,15 @@ from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.threads.specs use kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
+from Rattle.threads.specs use First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
-from std.Bool use true, false
+from std.Bool use Bool, true, false
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 from Rattle.threads_loops.specs use Counted, Partition
 from Rattle.threads_pieces.specs use Every, Paired, chunk
-from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_left
+from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_left, take-append-drop
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
@@ -491,3 +491,61 @@ filter-emit-returns g it =
       | inr absent ↦ absent.end-values ∙ sym (append-nil it.args.values.old)
           ∙ ap (λ d. it.args.values.old ++ emitted d) (sym absent.in-None.is)
     ]
+
+search-ready : {T : Type 0} (P : T → Type 0) (xs ys : List T)
+    → Every P (xs ++ ys) → Every P xs × Every P ys
+search-ready P [] ys all = (tt, all)
+search-ready P (_ ∷ xs) ys (here, later) =
+    let rest = search-ready P xs ys later in ((here, rest.0), rest.1)
+
+search-head : {T : Type 0} (P : T → Bool → Type 0) (xs : List T) (v : Bool) (vs : List Bool)
+    → Paired P xs (v ∷ vs)
+    → (x : T) × (tail : List T) × (xs ≡ x ∷ tail) × P x v × Paired P tail vs
+search-head P [] v vs impossible = absurd impossible.lower
+search-head P (x ∷ tail) v vs (here, later) = (x, tail, refl, here, later)
+
+search-empty : {T : Type 0} (P : T → Bool → Type 0) (xs : List T)
+    → Paired P xs [] → xs ≡ []
+search-empty P [] _ = refl
+search-empty P (_ ∷ _) impossible = absurd impossible.lower
+
+search-cut : {T : Type 0} (n : ℕ) (items front tail : List T)
+    → front ≡ take n items → tail ≡ drop n items → front ++ tail ≡ items
+search-cut n items front tail a b =
+    ap (λ xs. xs ++ tail) a ∙ ap (λ xs. take n items ++ xs) b ∙ take-append-drop n items
+
+search-size : {T : Type 0} (P : T → Bool → Type 0) (xs tail : List T) (votes : List Bool)
+    → Paired P xs votes → length votes + length tail ≡ length (xs ++ tail)
+search-size P [] tail [] _ = omega
+search-size P [] tail (_ ∷ _) impossible = absurd impossible.lower
+search-size P (_ ∷ _) tail [] impossible = absurd impossible.lower
+search-size P (_ ∷ xs) tail (_ ∷ votes) (_, more) = omega only (search-size P xs tail votes more)
+
+pub search-search-map-votes-requires-clause-accepts : needs.search-search-map-votes-requires-clause-accepts-goal
+search-search-map-votes-requires-clause-accepts g it =
+    let pre : g.T.Value → Type 0 = λ item. g.F-Fn.pre it.args.f.now (record { now = item }) in
+    let part = it.split_at-part.result.0.now in
+    let tail = it.split_at-part.result.1.now in
+    let same = search-cut it.min.result it.loop-rest.rest.now part tail
+      it.split_at-part.ensures.front it.split_at-part.ensures.rest in
+    (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).0
+
+pub search-search-loop-vote-init : needs.search-search-loop-vote-init-goal
+search-search-loop-vote-init g it =
+    let pre : g.T.Value → Type 0 = λ item. g.F-Fn.pre it.args.f.now (record { now = item }) in
+    let post : g.T.Value → Bool → Type 0 = λ item value. g.F-Fn.post it.args.f.now (record { now = item }) value in
+    let part = it.split_at-part.result.0.now in
+    let tail = it.split_at-part.result.1.now in
+    let same = search-cut it.min.result it.loop-rest.rest.now part tail
+      it.split_at-part.ensures.front it.split_at-part.ensures.rest in
+    let votes : it.into_iter.result ≡ it.map-votes.result = grind default_tactic in
+    let paired = subst (Paired post part) (sym votes) it.map-votes.ensures.value in
+    let size = search-size post part tail it.into_iter.result paired ∙ ap length same in
+    record {
+      pending = part;
+      paired = paired;
+      ready = (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).1;
+      count = omega only (size, it.loop-rest.invariant.count);
+      done = λ result later. it.loop-rest.invariant.done result
+        (subst (λ xs. First post it.args.target it.loop-rest.index xs result) same later);
+    }

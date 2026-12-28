@@ -14,6 +14,7 @@ mod batch;
 mod fold;
 mod chunks_mut;
 mod looping;
+mod search;
 mod weighted;
 mod zip;
 

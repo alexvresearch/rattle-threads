@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.specs use kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
+from Rattle.threads.specs use First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_pieces.specs use Every, Paired
 from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
@@ -106,5 +106,31 @@ abbrev pub filter-compact : (g : _) → goal.filter-compact-given {0} g
 filter-compact g = record {
   loop-decision = λ now. record {
     all : now.values ++ kept now.decision-iterator ≡ kept now.args.decisions;
+  };
+}
+
+-- The prefix before index has already failed to produce the target.
+abbrev pub search-search : (g : _) → goal.search-search-given {0} g
+search-search g = record {
+  loop-rest = λ now. record {
+    ready : Every (λ item. g.F-Fn.pre now.args.f.now (record { now = item })) now.rest.now;
+    count : now.index + length now.rest.now ≡ length now.args.items.now;
+    done : (result : _) →
+      First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
+        now.args.target now.index now.rest.now result →
+      First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
+        now.args.target 0 now.args.items.now result;
+  };
+  loop-vote = λ now. record {
+    pending : List g.T.Value;
+    paired : Paired (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
+        pending now.vote-iterator;
+    ready : Every (λ item. g.F-Fn.pre now.args.f.now (record { now = item })) now.tail.now;
+    count : now.index + length now.vote-iterator + length now.tail.now ≡ length now.args.items.now;
+    done : (result : _) →
+      First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
+        now.args.target now.index (pending ++ now.tail.now) result →
+      First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
+        now.args.target 0 now.args.items.now result;
   };
 }

@@ -1,0 +1,53 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+// The first hit has extra work, but never waits for another callback.
+fn compare(pool: &Pool, len: usize, first: usize) {
+    let storage: Vec<_> = (0usize..len + 2).collect();
+    let items = &storage[1..len + 1];
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let delay = AtomicUsize::new(0);
+    let found = pool.find_index(items, |x: &usize| {
+        let i = *x - 1;
+        calls[i].fetch_add(1, Relaxed);
+        if i == first {
+            for _ in 0usize..4096 {
+                delay.fetch_add(1, Relaxed);
+            }
+        }
+        i == first || i == first + 513
+    });
+    let hit = first < len;
+    assert_eq!(found, if hit { Some(first) } else { None });
+    assert_eq!(delay.load(Relaxed), if hit { 4096 } else { 0 });
+    let width = if pool.threads() == 1 { 1 } else { 1024 };
+    let visited = if hit { ((first / width + 1) * width).min(len) } else { len };
+    for i in 0usize..len {
+        assert_eq!(calls[i].load(Relaxed), if i < visited { 1 } else { 0 });
+    }
+    let checks = AtomicUsize::new(0);
+    assert_eq!(pool.any(items, |x: &usize| {
+        checks.fetch_add(1, Relaxed);
+        *x > first
+    }), hit);
+    assert_eq!(checks.load(Relaxed), visited);
+    assert_eq!(pool.all(items, |x: &usize| {
+        checks.fetch_add(1, Relaxed);
+        *x <= first
+    }), !hit);
+    assert_eq!(checks.load(Relaxed), 2 * visited);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        let values = [1usize, 9, 4, 12];
+        assert_eq!(pool.find_index(&values, |x: &usize| *x > 5), Some(1));
+        for len in [0usize, 1, 1023, 1024, 1025, 2061] {
+            for first in [0usize, 7, 1023, 1024, 2059, len] {
+                compare(&pool, len, first);
+            }
+        }
+        println!("budget {budget} first match, any, all and skipped windows ok");
+    }
+}

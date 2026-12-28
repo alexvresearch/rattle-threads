@@ -5,6 +5,7 @@ from std.Bool use Bool, cond, ◌&&◌, ◌||◌
 from RattleOwnership.References use MutValue
 from native.List use length, take, drop
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- Thread the accumulator through the merge calls in input order.
@@ -67,3 +68,11 @@ emitted (Some x) = [ x ]
 abbrev pub kept : {U : Type 0} → List (Option U) → List U
 kept [] = []
 kept (x ∷ xs) = emitted x ++ kept xs
+
+-- Once an item has the desired answer, only earlier answers matter.
+abbrev pub First : {T : Type 0} → (T → Bool → Type 0) → Bool → ℕ → List T → Option ℕ → Type 0
+First post target index [] result = result ≡ None
+First post target index (item ∷ items) result =
+    (post item target × (result ≡ Some index))
+    ⊎ ((answer : Bool) × post item answer × (answer ≡ target → ⊥)
+       × First post target (index + 1) items result)

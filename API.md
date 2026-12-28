@@ -44,6 +44,22 @@ count calls and drops, including zero calls on a mismatch.
 `a + (b + c)`, as with floats, then the result can depend on the budget. Use `fold_chunks`
 when it mustn't.
 
+## Search (main, unreleased)
+
+| Call | Result | Empty slice |
+| --- | --- | --- |
+| `find_index(&items, f)` | `Some(i)` for the lowest index where `f(&items[i])` is true, or `None`. Indices start at zero within the supplied slice. | `None` |
+| `any(&items, f)` | Whether at least one item passes. | `false` |
+| `all(&items, f)` | Whether every item passes. | `true` |
+
+With a budget of one, the search stops at the first decisive item. Larger
+budgets test consecutive windows of up to 1,024 items. Each window runs to
+completion on the shared pool. Calls within it may finish in any order.
+The caller checks results in input order and starts no further window after
+a match (or a failed test for `all`). Up to 1,023 items after the answer
+can still be tested. Use a predicate whose answer is independent of call
+order. Use `each` or `map` for work that must run on the entire slice.
+
 ## Chunks
 
 Chunks lie side by side, and the last one may be shorter.

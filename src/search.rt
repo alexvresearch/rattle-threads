@@ -1,0 +1,92 @@
+ghost { from Rattle.threads.specs use First };
+ghost { from Rattle.threads_pieces.specs use Every };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from std.Bool use true, false };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+impl Pool {
+    /// Return the lowest matching index, relative to this slice.
+    #[partial]
+    #[never_panics]
+    pub fn find_index<T, F>(&self, items: &[T], f: F) -> Option<usize>
+    where
+        T: Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { Every (λ item. F-Fn.pre f (record { now = item })) items.now }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures { First (λ item value. F-Fn.post f (record { now = item }) value) true 0 items.now result }
+    {
+        search(self.threads, items, &f, true)
+    }
+
+    /// Return whether at least one item passes the predicate.
+    #[partial]
+    #[never_panics]
+    pub fn any<T, F>(&self, items: &[T], f: F) -> bool
+    where
+        T: Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { Every (λ item. F-Fn.pre f (record { now = item })) items.now }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures complete {
+            result ≡ false → First (λ item value. F-Fn.post f (record { now = item }) value) true 0 items.now None
+        }
+        ensures decisive {
+            result ≡ true → (i : _) × First (λ item value. F-Fn.post f (record { now = item }) value) true 0 items.now (Some i)
+        }
+    {
+        search(self.threads, items, &f, true).is_some()
+    }
+
+    /// Return whether every item passes the predicate. Empty input passes.
+    #[partial]
+    #[never_panics]
+    pub fn all<T, F>(&self, items: &[T], f: F) -> bool
+    where
+        T: Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { Every (λ item. F-Fn.pre f (record { now = item })) items.now }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures complete {
+            result ≡ true → First (λ item value. F-Fn.post f (record { now = item }) value) false 0 items.now None
+        }
+        ensures decisive {
+            result ≡ false → (i : _) × First (λ item value. F-Fn.post f (record { now = item }) value) false 0 items.now (Some i)
+        }
+    {
+        search(self.threads, items, &f, false).is_none()
+    }
+}
+
+// Finish the current window before deciding whether to start the next.
+// A caller working alone only needs to test one item at a time.
+#[partial]
+#[never_panics]
+fn search<T: Sync, F: Fn<0>(&T) -> bool + Sync>(
+    threads: usize, items: &[T], f: &F, target: bool,
+) -> Option<usize>
+    requires accepts { Every (λ item. F-Fn.pre f.now (record { now = item })) items.now }
+    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    ensures { First (λ item value. F-Fn.post f.now (record { now = item }) value) target 0 items.now result }
+{
+    let width = if threads < 2 { 1usize } else { 1024 };
+    let mut rest = items;
+    let mut index = 0usize;
+    while !rest.is_empty() {
+        let (part, tail) = rest.split_at(rest.len().min(width));
+        let votes = threads_loops::map(threads, part, f);
+        for vote in votes {
+            if vote == target {
+                return Some(index);
+            }
+            index += 1;
+        }
+        rest = tail;
+    }
+    None
+}

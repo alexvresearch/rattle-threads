@@ -1,0 +1,11 @@
+use threads::Pool;
+
+fn main() {
+    let pool = Pool::new(4);
+    let samples = [17usize, 19, 22, 45, 41, 21];
+    let first = pool.find_index(&samples, |value: &usize| *value > 40);
+    assert_eq!(first, Some(3));
+    assert!(pool.any(&samples, |value: &usize| *value > 40));
+    assert!(pool.all(&samples, |value: &usize| *value < 100));
+    println!("first sample above 40 at index {first:?}");
+}
