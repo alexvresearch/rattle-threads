@@ -1,16 +1,16 @@
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.threads.specs use Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
 from std.Bool use true, false
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
-from Rattle.threads_loops.specs use Partition
+from Rattle.threads_loops.specs use Counted, Partition
 from Rattle.threads_pieces.specs use Every, Paired, chunk
-from native.List use drop, drop_left, length, length-drop, length-take_of_le, take, take_left
+from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_left
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
@@ -435,3 +435,27 @@ pub weighted-cut-returns-clause-share : needs.weighted-cut-returns-clause-share-
 weighted-cut-returns-clause-share it =
     weight.stop (length it.args.costs.now) it.args.total it.args.slots it.loop-rest.rest.now
       (grind default_tactic) ∙ it.loop-rest.invariant.same
+
+pub zip-impl-Pool-zip_map-closure-1-Fn-call-f-allowed : needs.zip-impl-Pool-zip_map-closure-1-Fn-call-f-allowed-goal
+zip-impl-Pool-zip_map-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+-- Project the closure postcondition at each successive index.
+counted-post : {U : Type 0} (P Q : ℕ → U → Type 0) (start end : ℕ) (xs : List U)
+    → Counted P start end xs → ((i : ℕ) (x : U) → P i x → Q i x) → Counted Q start end xs
+counted-post P Q start end [] same _ = same
+counted-post P Q start end (x ∷ xs) (inside, here, rest) each =
+    (inside, each start x here, counted-post P Q (start + 1) end xs rest each)
+
+-- The range covers both slices. Each index supplies the two input witnesses.
+pub zip-impl-Pool-zip_map-returns-clause-success : needs.zip-impl-Pool-zip_map-returns-clause-success-goal
+zip-impl-Pool-zip_map-returns-clause-success g it = λ values returned.
+    let post : ℕ → g.U.Value → Type 0 = λ i out.
+          (a : g.A.Value) (b : g.B.Value) → get_elem? it.args.left.now i ≡ Some a →
+          get_elem? it.args.right.now i ≡ Some b →
+          g.F-Fn.post it.args.f (record { now = a }, record { now = b }) out in
+    let same : it.map_range.result ≡ values = grind default_tactic in
+    let end : max 0 it.len-3.result ≡ length it.args.left.now = grind default_tactic in
+    (grind default_tactic, subst (Counted post 0 (length it.args.left.now)) same
+      (subst (λ n. Counted post 0 n it.map_range.result) end
+        (counted-post _ post 0 (max 0 it.len-3.result) it.map_range.result
+          it.map_range.ensures.value (λ i out witness. witness.lower))))

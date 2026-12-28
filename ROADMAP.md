@@ -20,11 +20,14 @@ It runs on x86-64 Linux.
 `Pool::fill_by_index` writes directly into an initialized output slice. Use it when
 you can reuse storage for the results of an indexed loop.
 
+`Pool::zip_map` pairs two borrowed slices by index. If their lengths differ,
+it reports both lengths without mapping a prefix.
+
 ## Next
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
 2. Extend direct writes to loops that return a new vector. Joining their parts still costs time for large, cheap loops.
 3. Stop early: `any`, `all`, `find`, and errors that skip the rest.
 4. Jobs that start more jobs in the same scope.
-5. Two slices at once, and `filter`.
+5. Stable `filter` over a slice.
 6. Sorting. Until then, Rattle Parallel has it.

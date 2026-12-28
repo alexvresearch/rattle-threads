@@ -12,6 +12,7 @@
 
 | You have | Use |
 | --- | --- |
+| Prices and quantities that must have matching lengths | [`zip_map`](../tests/zip_map.rt) (main, unreleased) |
 | The same work for each item or index | `map`, `map_owned`, `map_range` |
 | An output slice to reuse for indexed results | `fill_by_index` (main, unreleased) |
 | Items to change | `each_mut` |

@@ -18,11 +18,18 @@ passed by value. No call returns before all its work is done.
 | Call | Result |
 | --- | --- |
 | `map(&items, f)` | `Vec` of `f(&item)`, in item order. |
+| `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
 | `map_owned(items, f)` | The same, but each item moves into its call. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
 | `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
+
+For `zip_map`, the callback must accept each corresponding pair only when
+the lengths match. Calls may run in any order. The proof relates each output
+to its input pair and checks both lengths on error. Like `map_range`, it
+uses shared workers and has no proof of termination. The [tests](tests/zip_map.rt)
+count calls and drops, including zero calls on a mismatch.
 
 `map_reduce` groups neighbors, and the budget decides how. If `(a + b) + c` isn't
 `a + (b + c)`, as with floats, then the result can depend on the budget. Use `fold_chunks`

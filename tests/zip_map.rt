@@ -1,0 +1,61 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::{LengthMismatch, Pool};
+
+fn mismatch(pool: &Pool, prices: &[usize], counts: &[u8]) {
+    let calls = AtomicUsize::new(0);
+    let result = pool.zip_map(prices, counts, |a: &usize, b: &u8| {
+        calls.fetch_add(1, Relaxed);
+        *a * (*b as usize)
+    });
+    match result {
+        Err(LengthMismatch { left, right }) => {
+            assert_eq!(left, prices.len());
+            assert_eq!(right, counts.len());
+        }
+        Ok(_) => panic!("expected unequal lengths"),
+    }
+    assert_eq!(calls.load(Relaxed), 0);
+}
+
+struct Line<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Line<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn invoice(pool: &Pool, len: usize) {
+    let prices: Vec<_> = (0usize..len + 2).collect();
+    let counts: Vec<_> = (0usize..len + 3).map(|i| (i % 11) as u8).collect();
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let drops = AtomicUsize::new(0);
+    {
+        let result = pool.zip_map(&prices[1..len + 1], &counts[2..len + 2], |price: &usize, count: &u8| {
+            calls[*price - 1].fetch_add(1, Relaxed);
+            Line(*price * (*count as usize), &drops)
+        });
+        let Ok(lines) = result else { panic!("equal lengths"); };
+        assert_eq!(lines.len(), len);
+        for i in 0usize..len {
+            assert_eq!(lines[i].0, prices[i + 1] * (counts[i + 2] as usize));
+            assert_eq!(calls[i].load(Relaxed), 1);
+        }
+        assert_eq!(drops.load(Relaxed), 0);
+    }
+    assert_eq!(drops.load(Relaxed), len);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        mismatch(&pool, &[3, 4], &[2]);
+        mismatch(&pool, &[3], &[2, 5]);
+        mismatch(&pool, &[], &[2]);
+        mismatch(&pool, &[3], &[]);
+        for len in [0usize, 1, 2, 31, 32, 33, 1027] {
+            invoice(&pool, len);
+        }
+        println!("budget {budget} paired totals, calls, drops and mismatches ok");
+    }
+}
