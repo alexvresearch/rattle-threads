@@ -1,0 +1,35 @@
+#![targets("x86_64-linux")]
+#![total]
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.threads_loops.specs use Counted };
+ghost { from native.List use drop, length, take };
+ghost { from std.Bool use false, true };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Renumber the selected rows from zero. Reject an out-of-bounds window
+/// without changing any labels.
+#[partial]
+#[never_panics]
+pub fn number_rows(pool: &threads::Pool, rows: &mut [usize], offset: usize, count: usize) -> bool
+    ensures accepted { result ≡ true → offset + count ≤ length rows.old }
+    ensures rejected { result ≡ false → (length rows.old < offset + count) × (rows.new ≡ rows.old) }
+    ensures empty { count ≡ 0 → rows.new ≡ rows.old }
+    ensures numbered {
+        result ≡ true → (labels : _) ×
+          (rows.new ≡ take offset rows.old ++ (labels ++ drop count (drop offset rows.old)))
+          × Counted (λ i value. value ≡ i) 0 count labels
+    }
+{
+    if offset > rows.len() || count > rows.len() - offset {
+        return false;
+    }
+    let (_, rest) = rows.split_at_mut(offset);
+    let (selected, _) = rest.split_at_mut(count);
+    pool.fill_by_index(selected, |i: usize|
+        requires { ⊤ }
+        ensures { result ≡ i }
+        panics_only_if { ⊥ }
+    { i });
+    true
+}

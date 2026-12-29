@@ -1,0 +1,24 @@
+use labels::number_rows;
+use threads::Pool;
+
+fn main() {
+    for budget in [1usize, 4] {
+        let pool = Pool::new(budget);
+        let mut rows = [81usize, 82, 83, 84, 85, 86];
+        assert!(number_rows(&pool, &mut rows, 2, 3));
+        assert_eq!(rows, [81, 82, 0, 1, 2, 86]);
+
+        let before = rows;
+        assert!(number_rows(&pool, &mut rows, 3, 0));
+        assert!(number_rows(&pool, &mut rows, 6, 0));
+        assert!(number_rows(&pool, &mut [], 0, 0));
+        assert!(!number_rows(&pool, &mut rows, 7, 0));
+        assert!(!number_rows(&pool, &mut rows, 4, 3));
+        assert!(!number_rows(&pool, &mut rows, 1, usize::MAX));
+        assert_eq!(rows, before);
+
+        assert!(number_rows(&pool, &mut rows, 0, 6));
+        assert_eq!(rows, [0, 1, 2, 3, 4, 5]);
+    }
+    println!("row numbering passed");
+}

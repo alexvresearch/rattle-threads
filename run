@@ -6,25 +6,31 @@ cd "$(dirname "$0")"
 compile() {
     test -f "$1" || { echo "missing file $1" >&2; exit 2; }
     echo "Compiling $1" >&2
-    COPYFILE_DISABLE=1 tar -cf - src crew/src pieces/src loops/src "$1" |
+    labels=
+    if [ "$1" = examples/labels/src/main.rt ]; then labels=examples/labels/src/lib.rt; fi
+    COPYFILE_DISABLE=1 tar -cf - src crew/src pieces/src loops/src "$1" ${labels:+"$labels"} |
         with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
             mode=$2
+            labels=$3
             set -- build --unproved -O3 --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
             for dep in core os access heap global alloc std; do
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
-            rattle "$@" \
+            set -- "$@" \
                 "threads_crew=$PWD/crew/src/lib.rt,core,os,std" \
                 "threads_pieces=$PWD/pieces/src/lib.rt,core,os,std,threads_crew" \
                 "threads_loops=$PWD/loops/src/lib.rt,core,os,std,threads_pieces" \
-                "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops" \
-                "app=$PWD/$main,core,os,std,threads" >&2
+                "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops"
+            if [ -n "$labels" ]; then
+                set -- "$@" "labels=$PWD/$labels,core,os,std,threads,threads_loops"
+            fi
+            rattle "$@" "app=$PWD/$main,core,os,std,threads${labels:+,labels}" >&2
             if [ "$mode" = build ]; then exec cat "$PWD/app"; fi
             exec timeout -k 5s 120s "$PWD/app"
-        ' sh "$1" "${2:-run}"
+        ' sh "$1" "${2:-run}" "$labels"
 }
 case "${1:-example}" in
     build-workload) compile benches/workload.rt build ;;
@@ -37,20 +43,20 @@ case "${1:-example}" in
         ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then
-            prove_from_source //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads
+            prove_from_source //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels
             exit
         fi
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs crew pieces loops |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs crew pieces loops examples/labels |
             with_rattle sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
                 tar --no-same-owner --warning=no-unknown-keyword -xf -
                 cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
                 exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" \
-                    //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads
+                    //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels
             '
         ;;
-    check) ./run test; for file in examples/*.rt; do ./run "$file"; done; exec ./run prove ;;
+    check) ./run test; for file in examples/*.rt examples/labels/src/main.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
     *) echo 'usage: ./run [example|build-workload|test|prove|check|path/to/file.rt]' >&2; exit 2 ;;
 esac

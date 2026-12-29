@@ -1,0 +1,44 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.labels.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.threads_loops.specs use Counted
+from native.List use drop, length, length-drop, length-take_of_le, take, take-append-drop
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, ◌≡◌, ◌∙◌
+
+-- Extract the local row number from the callback postcondition at each step.
+numbered : (P : ℕ → ℕ → Type 0) (start end : ℕ) (xs : List ℕ)
+    → Counted P start end xs → ((i : ℕ) (x : ℕ) → P i x → x ≡ i)
+    → Counted (λ i value. value ≡ i) start end xs
+numbered P start end [] same _ = same
+numbered P start end (x ∷ xs) (inside, here, rest) each =
+    (inside, each start x here, numbered P (start + 1) end xs rest each)
+
+pub number_rows-returns-clause-numbered : needs.number_rows-returns-clause-numbered-goal
+number_rows-returns-clause-numbered it = λ _.
+    let tail = it.split_at_mut-rest.result.1.old in
+    let size = ap length it.split_at_mut-rest.ensures.rest ∙ length-drop it.args.offset it.args.rows.old in
+    let fits : it.args.count ≤ length tail = omega only (size, it.if-count-len.is, it.len-else-offset-len.ensures.value) in
+    let count = ap length it.split_at_mut-selected.ensures.front ∙ length-take_of_le it.args.count tail fits in
+    let labels = it.borrow-fill_by_index.new in
+    (labels, grind default_tactic,
+      subst (λ n. Counted (λ i value. value ≡ i) 0 n labels) count
+        (numbered _ 0 _ labels it.fill_by_index.ensures.value (λ i out witness. witness.lower)))
+
+empty : (xs : List ℕ) → length xs ≡ 0 → xs ≡ []
+empty [] _ = refl
+empty (_ ∷ _) none = absurd (omega only none)
+
+-- A mutable borrow preserves length, so the empty window is unchanged.
+-- Reassemble both splits to recover the original slice.
+pub number_rows-returns-clause-empty : needs.number_rows-returns-clause-empty-goal
+number_rows-returns-clause-empty it = λ zero.
+    let tail = it.split_at_mut-rest.result.1.old in
+    let count = ap length it.split_at_mut-selected.ensures.front ∙ length-take_of_le it.args.count tail (omega only zero) in
+    let old = empty it.split_at_mut-selected.result.0.old (count ∙ zero) in
+    let new = empty it.borrow-fill_by_index.new (it.borrow-fill_by_index.length ∙ count ∙ zero) in
+    let second = take-append-drop it.args.count tail in
+    let first = take-append-drop it.args.offset it.args.rows.old in
+    grind default_tactic

@@ -5,6 +5,28 @@ Import from `threads`. The [guide](docs/README.md) helps to choose a call.
 Calls are methods of `Pool` unless otherwise marked. A callback gets borrowed data unless noted, and is itself
 passed by value. No call returns before all its work is done.
 
+## Choose an indexed output
+
+The [quick start at v0.1.1](https://github.com/alexvresearch/rattle-threads/blob/v0.1.1/examples/loops.rt)
+prices one order with `map_range`. Calls marked **main, unreleased** here
+or in their section headings require a main checkout. Unmarked calls are
+available in [v0.1.1](https://github.com/alexvresearch/rattle-threads/blob/v0.1.1/API.md).
+
+| Call | Availability | Callback index | Storage on return | Empty input |
+| --- | --- | --- | --- | --- |
+| `map_range(start..end, f)` | v0.1.1 and main | `start + i` | Fresh vector in range order | Empty vector if `end <= start` |
+| `generate(len, f)` | main, unreleased | `i` from zero | Fresh vector of length `len` | Empty vector |
+| `fill_by_index(&mut output, f)` | main, unreleased | `i` from zero within this slice | Replaces existing values in place | No writes |
+
+All three skip the callback for empty input. Calls can run in any order.
+For `fill_by_index`, pass initialized elements. Spare capacity in an empty
+vector supplies no elements. Each replacement drops the old value.
+The callback and drops must be safe to run without panicking.
+
+On main, [reuse a buffer for two orders](examples/fill_by_index.rt) or
+[number only the selected rows](examples/labels/README.md). The latter
+shows how to validate an offset and count before changing any rows.
+
 ## The pool
 
 | Call | Result |
@@ -22,7 +44,7 @@ passed by value. No call returns before all its work is done.
 | `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
 | `filter_owned(items, keep)` (main, unreleased) | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
 | `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
-| `map_owned(items, f)` | The same, but each item moves into its call. |
+| `map_owned(items, f)` | Moves each item into its call. Returns the results in input order. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
 | `generate(len, f)` (main, unreleased) | Returns a fresh vector with `f(i)` at each index in `0..len`. Writes directly into the final storage. Zero length makes no calls. |
 | `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
@@ -35,7 +57,7 @@ any order. For `start..end`, output position `i` holds the result for
 `start + i`. All three keep the serial loop with a budget of one or fewer
 than two results.
 
-Use [`map_owned`](examples/loops.rt) when the callback needs ownership.
+On main, use [`map_owned`](examples/loops.rt) when the callback needs ownership.
 The parallel path still splits the input into batches. Each batch gets
 a disjoint slice of the final vector with one slot per input. The proof
 checks that every slot holds its corresponding result before conversion
