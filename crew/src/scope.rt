@@ -1,7 +1,7 @@
 //! Jobs that borrow, on threads that wait between calls.
 
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from Rattle.threads_crew.specs use EmptyAfter, Transfer };
+ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Transfer };
 ghost { from std.Path use ◌≡◌ };
 
 use std::cell::{HasKey, Seen};
@@ -66,6 +66,8 @@ impl<'a, 'env> Scope<'a, 'env> {
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         ensures job { result.job.1 ≡ work }
+        ensures offered { Delivery result.work work }
+        ensures initial { result.result ≡ None }
         ensures same { (self.new.threads ≡ self.old.threads) × (self.new.id ≡ self.old.id) }
     {
         let job = Arc::new(Job::of(work));
@@ -146,6 +148,7 @@ impl<A: HasKey + Drop> Job<A> {
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     fn of(work: F) -> Self
         ensures job { result.state.first.job.1 ≡ work }
+        ensures offered { Delivery result.state.first.work work }
         ensures waiting { (result.state.first.work ≡ Some work) × (result.state.first.result ≡ None) }
     {
         let job = Seen::of(&work);
@@ -154,18 +157,24 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
 
     /// Does the job, unless a thread has begun it. No lock is held meanwhile.
     #[partial]
-    fn run(&self) -> Seen<Option<T>>
+    fn run(&self) -> (Seen<Option<T>>, Seen<Option<F>>)
         requires accepts { F-FnOnce.pre self.now.state.first.job.1 tt }
         requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
-        ensures published { (it : _) → result.1 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+        ensures published { (it : _) → result.0.1 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+        ensures claimed { (work : _) → result.1.1 ≡ Some work → work ≡ self.now.state.first.job.1 }
+        ensures lost { result.1.1 ≡ None → result.0.1 ≡ None }
+        ensures won { (work : _) → result.1.1 ≡ Some work → result.0.1 ≡ None → ⊥ }
+        ensures delivery { (it : _) → result.0.1 ≡ Some it → Delivery result.0.1 it }
     {
-        let Some(work) = self.begin() else { return Seen::of(&None); };
+        let attempt = self.begin();
+        let claimed = Seen::of(&attempt);
+        let Some(work) = attempt else { return (Seen::of(&None), claimed); };
         let published = self.end(work());
         self.is_done.store(true, Release);
         self.changed.notify_all();
-        published
+        (published, claimed)
     }
 
     /// The closure, for whoever asks first.
@@ -190,6 +199,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         requires right { F-FnOnce.post self.now.state.first.job.1 tt answer }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         ensures stored { result.1 ≡ Some answer }
+        ensures delivery { Delivery result.1 answer }
     {
         self.state.with(
             move |state|

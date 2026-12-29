@@ -84,7 +84,12 @@ answer as soon as the lock is released.
 Both removals use [the same helper](crew/src/scope.rt). Its [proof](crew/proofs/Lib.antt)
 covers any finite sequence of later removals from the same slot with no intervening write.
 Every one returns `None` and the slot stays empty. Publishing an answer starts a new
-sequence for the answer slot. This does not count publications or prove worker progress.
+sequence for the answer slot. The first removal in a nonempty sequence gets exactly
+the value in the initial work slot or in the snapshot taken at publication. The initial
+work slot belongs to the handle model, even when a worker has already claimed the job.
+The runner records its own claim and publication as contract snapshots. On normal
+return a successful claim has a published answer and a lost claim has none from that
+runner. This does not count publications across runners or prove worker progress.
 
 The board reserves one thread only while below the requested count. A failed start subtracts
 one from the current count, down to zero. The proof of `staff` distinguishes the count observed

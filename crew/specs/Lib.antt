@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ
 from Rattle.threads_crew.types use Helper, Offer
-from RattleGenerated.Prelude use None, Option
+from RattleGenerated.Prelude use None, Option, Some
 from std.List use List, [], map, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -31,3 +31,11 @@ Attempts {A} before (out ∷ rest) final =
 abbrev pub EmptyAfter : {A : Type 0} → Option A → Type 0
 EmptyAfter {A} slot = (later : List (Option A)) (final : Option A) → Attempts slot later final
     → (later ≡ map (λ _. None) later) × (final ≡ None)
+
+-- The first removal receives the offered value. The rest see an empty
+-- slot until another write. This says nothing about when anyone tries.
+abbrev pub Delivery : {A : Type 0} → Option A → A → Type 0
+Delivery {A} slot value =
+    (slot ≡ Some value) × ((first : Option A) (later : List (Option A)) (final : Option A)
+      → Attempts slot (first ∷ later) final
+      → (first ≡ Some value) × (later ≡ map (λ _. None) later) × (final ≡ None))

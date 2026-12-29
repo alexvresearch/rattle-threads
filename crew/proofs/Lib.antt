@@ -2,7 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.needs {𝓁} as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
-from Rattle.threads_crew.specs use Attempts, Closed, offered
+from Rattle.std.contracts use
+    sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
+from Rattle.threads_crew.specs use Attempts, Closed, Delivery, offered
 from Rattle.threads_crew.types use Helper, Offer
 from RattleGenerated.Prelude use None, Option, Some
 from native.List use get_elem?, length, take
@@ -107,3 +109,23 @@ empty-attempts slot empty (out ∷ rest) final (after, (got, cleared), more) =
 
 pub scope-take_slot-returns-clause-exclusive : needs.scope-take_slot-returns-clause-exclusive-goal
 scope-take_slot-returns-clause-exclusive g it = empty-attempts it.args.slot.new (grind default_tactic)
+
+-- Use the actual Transfer of the first removal, then the empty-slot lemma.
+delivery : {A : Type 0} (slot : Option A) (value : A) → slot ≡ Some value → Delivery slot value
+delivery slot value full =
+    (full, λ first later final steps.
+        let tail = empty-attempts steps.0 steps.1.1 later final steps.2 in
+        (steps.1.0 ∙ full, tail.0, tail.1))
+
+mod _ ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ where
+
+  pub scope-impl-Job-Answer-F-T-of-returns-clause-offered :
+      needs.scope-impl-Job-Answer-F-T-of-returns-clause-offered-goal
+  scope-impl-Job-Answer-F-T-of-returns-clause-offered g it =
+      delivery _ it.args.work (grind default_tactic)
+
+  pub scope-impl-Job-Answer-F-T-end-returns-clause-delivery :
+      needs.scope-impl-Job-Answer-F-T-end-returns-clause-delivery-goal
+  scope-impl-Job-Answer-F-T-end-returns-clause-delivery g it =
+      delivery _ it.args.answer (grind default_tactic)

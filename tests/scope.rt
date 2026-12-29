@@ -40,6 +40,49 @@ fn pending(pool: &Pool, abandon: bool) {
     assert_eq!(drops.load(Relaxed), 1);
 }
 
+// Reorder same-type handles after failed polls. The answer must follow its
+// own handle, even if another job has already published or was abandoned.
+fn reordered(pool: &Pool) {
+    let release = AtomicBool::new(false);
+    let calls: Vec<_> = (0usize..8).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0usize..8).map(|_| AtomicUsize::new(0)).collect();
+    let mut late = pool.scope(|scope| {
+        let mut waiting = Vec::new();
+        for i in 0usize..8 {
+            let gate = &release;
+            let count = &calls[i];
+            let dropped = &drops[i];
+            let handle = scope.spawn(move || {
+                count.fetch_add(1, Relaxed);
+                while !gate.load(Acquire) { thread::yield_now(); }
+                (i, Answer(dropped))
+            });
+            let Err(pending) = handle.try_join() else { panic!("closed gate"); };
+            waiting.push(pending);
+        }
+        waiting.reverse();
+        let mut late = Vec::new();
+        for handle in waiting {
+            let Err(pending) = handle.try_join() else { panic!("closed gate"); };
+            late.push(pending);
+        }
+        drop(late.pop().unwrap());
+        release.store(true, Release);
+        late
+    });
+    assert_eq!(drops[0].load(Relaxed), 1);
+    for i in 1usize..8 {
+        let handle = late.pop().unwrap();
+        let Ok((tag, answer)) = handle.try_join() else { panic!("pending after scope"); };
+        assert_eq!(tag, i);
+        assert_eq!(drops[i].load(Relaxed), 0);
+        drop(answer);
+        assert_eq!(drops[i].load(Relaxed), 1);
+    }
+    assert!(late.is_empty());
+    for count in &calls { assert_eq!(count.load(Relaxed), 1); }
+}
+
 fn main() {
     let text = String::from("shared workers");
     for budget in [0usize, 1, 2, 4, 9] {
@@ -48,6 +91,7 @@ fn main() {
         if pool.threads() > 1 {
             pending(&pool, false);
             pending(&pool, true);
+            reordered(&pool);
         }
 
         // Jobs of different kinds, joined in another order than they began.
