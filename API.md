@@ -29,10 +29,18 @@ passed by value. No call returns before all its work is done.
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
 
-On main, `Pool::map` and `Pool::map_range` write parallel results directly
-into the final vector. Callbacks can run in any order. For `start..end`,
-output position `i` holds the result for `start + i`. Both methods keep
-the serial loop with a budget of one or fewer than two results.
+On main (unreleased), `Pool::map`, `Pool::map_owned` and `Pool::map_range`
+write parallel results directly into the final vector. Callbacks can run in
+any order. For `start..end`, output position `i` holds the result for
+`start + i`. All three keep the serial loop with a budget of one or fewer
+than two results.
+
+Use [`map_owned`](examples/loops.rt) when the callback needs ownership.
+The parallel path still splits the input into batches. Each batch gets
+a disjoint slice of the final vector with one slot per input. The proof
+checks that every slot holds its corresponding result before conversion
+to a vector. The [tests](tests/direct_maps.rt) count calls and drops for
+each input and output. As with `map`, progress depends on the scheduler.
 
 Use [`filter_owned`](examples/filter_owned.rt) to keep the original values
 without cloning. Items must implement `Sync` and `Drop`. Workers borrow

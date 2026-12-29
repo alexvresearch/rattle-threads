@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ, max, min, suc, zero, ◌*◌, ◌+◌, ◌-◌, �
 from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Spans, Total, backward, joined
 from Rattle.threads_pieces.specs use Every, Paired, chunk
 from RattleGenerated.Prelude use None, Option, Some
-from native.List use drop, drop-drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop, take_of_length-le
+from native.List use drop, drop-drop, length, length-drop, length-take_of_le, take, take-append-drop, take_of_length-le
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -188,29 +188,6 @@ backward-append items [] slot = sym (append-nil (items slot))
 backward-append items (first ∷ rest) slot =
     ap (λ it. it ++ items first) (backward-append items rest slot)
       ∙ append_assoc (items slot) (backward items rest) (items first)
-
-split-at : {A : Type 0} (slots : List A) (at : ℕ) (slot : A)
-    → length slots ≡ suc at → get_elem? slots at ≡ Some slot → slots ≡ take at slots ++ [ slot ]
-split-at [] at slot long _ = absurd (omega only long)
-split-at (first ∷ []) zero slot _ is = cc
-split-at (first ∷ next ∷ rest) zero slot long _ = absurd (omega only long)
-split-at (first ∷ rest) (suc at) slot long is = ap (λ it. first ∷ it) (split-at rest at slot (omega only long) is)
-
-pub split-last : {A : Type 0} (slots : List A) (slot : A)
-    → get_elem? slots (length slots - 1) ≡ Some slot → slots ≡ take (length slots - 1) slots ++ [ slot ]
-split-last [] slot never = cc
-split-last (first ∷ rest) slot is = split-at (first ∷ rest) (length (first ∷ rest) - 1) slot omega is
-
-pub backward-paired : {A B C : Type 0} (P : B → C → Type 0) (Gives : A → A → Type 0)
-    (before : A → List B) (after : A → List C)
-    → ((old new : A) → Gives old new → Paired P (before old) (after new))
-    → (olds news : List A) → Paired Gives olds news → Paired P (backward before olds) (backward after news)
-backward-paired P Gives before after each [] [] _ = tt
-backward-paired P Gives before after each [] (_ ∷ _) none = absurd none.lower
-backward-paired P Gives before after each (_ ∷ _) [] none = absurd none.lower
-backward-paired P Gives before after each (old ∷ olds) (new ∷ news) (here, later) =
-    paired-append P (backward before olds) (backward after news) (before old) (after new)
-      (backward-paired P Gives before after each olds news later) (each old new here)
 
 pub taken : {U : Type 0} (width : ℕ) (xs : List U)
     → length (take width xs) ≡ min width (length xs)

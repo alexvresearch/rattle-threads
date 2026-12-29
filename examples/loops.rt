@@ -11,7 +11,6 @@ fn main() {
     println!("lines {lines:?}");
     println!("total {total:?}");
 
-    let mut rounded = lines;
-    pool.each_mut(&mut rounded, |line| *line = *line / 100 * 100);
+    let rounded = pool.map_owned(lines, |line: u64| line / 100 * 100);
     println!("rounded {rounded:?}");
 }

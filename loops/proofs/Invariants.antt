@@ -1,4 +1,4 @@
-from RattleGenerated.Prelude use None, Some, ThisTarget
+from RattleGenerated.Prelude use None, Option, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_loops.crate.given {𝓁} as goal
 from Rattle.threads_loops.specs use Counted, Folded, Partition, Rest, Spans, Total, backward, joined
@@ -55,14 +55,11 @@ owned-move_each generics = record {
 abbrev pub owned-cut_back : (generics : _) → goal.owned-cut_back-given {0} generics
 owned-cut_back generics = record {
   loop-items-measure = λ now. length now.items;
-  loop-items = λ now. record { whole : now.items ++ backward (λ slot. slot.0) now.slots ≡ now.args.items; };
-}
-
-abbrev pub owned-join_back : (generics : _) → goal.owned-join_back-given {0} generics
-owned-join_back generics = record {
-  loop-slots-measure = λ now. length now.slots;
-  loop-slots = λ now. record {
-    whole : now.all ++ backward (λ slot. slot.1) now.slots ≡ backward (λ slot. slot.1) now.args.slots;
+  loop-items = λ now. record {
+    inputs : now.items ++ backward (λ slot. slot.0) now.slots ≡ now.args.items;
+    outputs : now.rest.new ++ backward (λ slot. slot.1.new) now.slots ≡ now.args.output.new;
+    same : length now.items ≡ length now.rest.old;
+    sizes : Every (λ slot. length slot.0 ≡ length slot.1.old) now.slots;
   };
 }
 
@@ -118,4 +115,15 @@ ranges-fill generics = record {
     done : Counted (generics.F-Fn.post now.args.f.now) now.index (now.args.start + length now.args.part.new) now.item-iterator.rest.new
       → Counted (generics.F-Fn.post now.args.f.now) now.args.start (now.args.start + length now.args.part.new) now.args.part.new;
   };
+}
+
+abbrev pub owned-map_owned-closure-1-Fn-call : (generics : _) → goal.owned-map_owned-closure-1-Fn-call-given {0} generics
+owned-map_owned-closure-1-Fn-call g = record {
+  loop-item = λ now.
+    let post : g.T.Value → Option g.U.Value → Type 0 = λ x cell. (y : g.U.Value) × (cell ≡ Some y) × g.F-Fn.post now.args.self.now.f.now x y in
+    record {
+      size : length now.item-iterator ≡ length now.rest.old;
+      done : Paired post now.item-iterator now.rest.new →
+        Paired post now.args.parameter-1.old.0 now.args.parameter-1.old.1.new;
+    };
 }

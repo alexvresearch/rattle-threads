@@ -1,0 +1,63 @@
+mod Owned where
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.threads_loops.specs use backward
+from Rattle.threads_loops.crate.proofs.Joining use backward-append, paired-append
+from Rattle.threads_pieces.specs use Every, Paired
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, length
+from std.List use List, [], append_assoc, map, ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Batch : Type 0 → Type 0 → Type 0
+Batch T U = List T × MutValue (List (Option U))
+
+abbrev pub Fits : {T U : Type 0} → Batch T U → Type 0
+Fits batch = length batch.0 ≡ length batch.1.old
+
+abbrev pub Wrote : {T U : Type 0} → (T → U → Type 0) → T → Option U → Type 0
+Wrote {U = U} P x slot = (y : U) × (slot ≡ Some y) × P x y
+
+pub snoc : {T U : Type 0} (xs : List (Batch T U)) (x : Batch T U)
+    → Every Fits xs → Fits x → Every Fits (xs ++ [ x ])
+snoc [] x _ fit = (fit, tt)
+snoc (_ ∷ xs) x (first, rest) fit = (first, snoc xs x rest fit)
+
+-- Splitting a suffix from the inputs or the destination preserves the whole.
+pub cut : {A B : Type 0} (read : A → List B) (prefix old whole : List B)
+    (xs : List A) (x : A) → prefix ++ read x ≡ old → old ++ backward read xs ≡ whole
+    → prefix ++ backward read (xs ++ [ x ]) ≡ whole
+cut read prefix old whole xs x split was =
+    ap (λ tail. prefix ++ tail) (backward-append read xs x)
+      ∙ sym (append_assoc prefix (read x) (backward read xs))
+      ∙ ap (λ left. left ++ backward read xs) split ∙ was
+
+-- The original borrows record the final writes, even after a worker takes
+-- them out of the queue. Join those writes in input order.
+pub complete {ℓ} : {T U : Type 0} (P : T → U → Type 0) (Q : Batch T U → Batch T U → Type ℓ)
+    (before after : List (Batch T U)) → Every Fits before → Paired Q before after
+    → ((x y : Batch T U) → Q x y → Fits x → Paired (Wrote P) x.0 x.1.new)
+    → Paired (Wrote P) (backward (λ x. x.0) before) (backward (λ x. x.1.new) before)
+complete P Q [] [] _ _ _ = tt
+complete P Q [] (_ ∷ _) _ bad _ = absurd bad.lower
+complete P Q (_ ∷ _) [] _ bad _ = absurd bad.lower
+complete P Q (x ∷ xs) (y ∷ ys) (fit, rest) (ran, more) each =
+    paired-append (Wrote P) (backward (λ b. b.0) xs) (backward (λ b. b.1.new) xs) x.0 x.1.new
+      (complete P Q xs ys rest more each) (each x y ran fit)
+
+pub full : {T U : Type 0} (P : T → U → Type 0) (xs : List T) (slots : List (Option U))
+    → Paired (Wrote P) xs slots → (i : ℕ) → get_elem? slots i ≡ Some None → ⊥
+full P xs [] _ i bad = absurd (cc only bad)
+full P [] (_ ∷ _) bad i _ = absurd bad.lower
+full P (_ ∷ _) (_ ∷ _) (here, _) zero bad = absurd (cc only (bad, here.1))
+full P (_ ∷ xs) (_ ∷ slots) (_, rest) (suc i) bad = full P xs slots rest i bad
+
+pub ordered : {T U : Type 0} (P : T → U → Type 0) (xs : List T) (slots : List (Option U)) (ys : List U)
+    → Paired (Wrote P) xs slots → slots ≡ map Some ys → Paired P xs ys
+ordered P [] [] [] _ _ = tt
+ordered P [] (_ ∷ _) ys bad _ = absurd bad.lower
+ordered P (_ ∷ _) [] ys bad _ = absurd bad.lower
+ordered P [] [] (_ ∷ _) _ bad = absurd (cc only bad)
+ordered P (_ ∷ _) (_ ∷ _) [] _ bad = absurd (cc only bad)
+ordered P (x ∷ xs) (_ ∷ slots) (y ∷ ys) (here, rest) same =
+    (subst (P x) (cc only (here.1, same)) here.2, ordered P xs slots ys rest (cc only same))

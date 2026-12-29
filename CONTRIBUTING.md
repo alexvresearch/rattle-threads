@@ -47,6 +47,7 @@ integer overflow and panics.
 | --- | --- |
 | `for_callers` | Rejects exactly zero callers and caller counts above the budget. Otherwise callers plus the requested helpers equal the budget. The calculation terminates. |
 | `map` and `map_range` | [The proofs](proofs/Fresh.antt) pair each borrowed input with its result and translate local positions to absolute range indices. [Tests](tests/direct_maps.rt) check visits, drops, nesting and ranges ending at `usize::MAX`. |
+| `map_owned` | [The proof](loops/proofs/Owned.antt) pairs each batch with an equally long output slice and checks that all slots hold the corresponding results before conversion. [Tests](tests/direct_maps.rt) check forwarding and destruction of move-only values. |
 | `generate` | The [slot proof](proofs/Fresh.antt) establishes that every slot is full before conversion and that each returned element satisfies its index's callback contract. [Tests](tests/generate.rt) count visits and drops. |
 | [Loops](loops/specs/Lib.antt) | There is one result for each item or index, in order, and it is what the callback gave for that one |
 | Batches that skip later windows | Each successful result belongs to its job. On failure, `FirstError` gives a successful prefix and the indexed job's error. [Tests](tests/try_join_all_until_error.rt) check completion of the active window and drops of skipped captures. |
@@ -88,18 +89,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 114 function declarations. Tests and examples are separate.
+The four library source trees contain 113 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 55 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 52 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 51 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 109 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 108 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

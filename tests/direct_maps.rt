@@ -44,11 +44,67 @@ fn check(pool: &Pool, n: usize) {
     assert_eq!(drops.load(Relaxed), n * 2);
 }
 
+fn owned(pool: &Pool, n: usize) {
+    let mut consumed = Vec::new();
+    let mut released = Vec::new();
+    let mut visits = Vec::new();
+    for _ in 0..n {
+        consumed.push(AtomicUsize::new(0));
+        released.push(AtomicUsize::new(0));
+        visits.push(AtomicUsize::new(0));
+    }
+    {
+        let mut input = Vec::new();
+        for i in 0..n {
+            input.push(Row(i, &consumed[i]));
+        }
+        let out = pool.map_owned(input, |row: Row<'_>| {
+            visits[row.0].fetch_add(1, Relaxed);
+            Row(n - row.0, &released[row.0])
+        });
+        assert_eq!(out.len(), n);
+        for i in 0..n {
+            assert_eq!(out[i].0, n - i);
+            assert_eq!(visits[i].load(Relaxed), 1);
+            assert_eq!(consumed[i].load(Relaxed), 1);
+            assert_eq!(released[i].load(Relaxed), 0);
+        }
+    }
+    for i in 0..n {
+        assert_eq!(consumed[i].load(Relaxed), 1);
+        assert_eq!(released[i].load(Relaxed), 1);
+    }
+}
+
+fn forward(pool: &Pool, n: usize) {
+    let mut drops = Vec::new();
+    for _ in 0..n {
+        drops.push(AtomicUsize::new(0));
+    }
+    {
+        let mut payloads = Vec::new();
+        for i in 0..n {
+            payloads.push(Row(i, &drops[i]));
+        }
+        let out = pool.map_owned(payloads, |row| row);
+        assert_eq!(out.len(), n);
+        for i in 0..n {
+            assert_eq!(out[i].0, i);
+            assert_eq!(drops[i].load(Relaxed), 0);
+        }
+    }
+    for i in 0..n {
+        assert_eq!(drops[i].load(Relaxed), 1);
+    }
+}
+
 fn main() {
     for budget in [0usize, 1, 2, 4, 8] {
         let pool = Pool::new(budget);
         for n in [0usize, 1, 2, 31, 32, 33, 1027] {
             check(&pool, n);
+            owned(&pool, n);
+            forward(&pool, n);
         }
         let empty = pool.map_range(usize::MAX..0, |i: usize| i);
         assert!(empty.is_empty());
@@ -56,6 +112,6 @@ fn main() {
             pool.map_range(*start..*start + 3, |i: usize| 2 * i)
         });
         assert_eq!(rows, vec![vec![6, 8, 10], vec![14, 16, 18], vec![22, 24, 26]]);
-        println!("budget {budget} borrowed and range maps ok");
+        println!("budget {budget} borrowed, owned and range maps ok");
     }
 }

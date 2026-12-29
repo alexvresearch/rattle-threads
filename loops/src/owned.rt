@@ -1,12 +1,17 @@
 ghost { from Prim.Native.Nat use ◌<◌ };
 ghost { from Rattle.threads_loops.specs use backward };
-ghost { from Rattle.threads_pieces.specs use Paired };
-ghost { from std.List use List, [] };
+ghost { from Rattle.threads_pieces.specs use Every, Paired };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
+ghost { from native.List use length };
+ghost { from RattleGenerated.Prelude use Some };
 
+use core::slot::Slot;
+use std::slot::Slots;
 use crate::batches::share;
 use crate::each_part;
+
+type Batch<'a, T, U> = (Vec<T>, &'a mut [Slot<U>]);
 
 /// Moves each item into `f` once. The results keep the items' order.
 #[partial]
@@ -25,20 +30,35 @@ where
     if threads < 2 || len < 2 {
         return move_each(items, f);
     }
-    let mut slots = cut_back(items, share(threads, len));
-    each_part(threads, &mut slots, 1, &|slot: &mut (Vec<T>, Vec<U>)|
+    let mut output = Slots::with_capacity(len);
+    let mut slots = cut_back(items, output.as_mut_slice(), share(threads, len));
+    each_part(threads, &mut slots, 1, &|slot: &mut Batch<'_, T, U>|
         requires accepts { (item : _) → F-Fn.pre f.now item }
-        ensures { Paired (F-Fn.post f.now) slot.old.0 slot.new.1 }
+        ensures {
+            length slot.old.0 ≡ length slot.old.1.old →
+            Paired (λ x cell. (y : _) × (cell ≡ Some y) × F-Fn.post f.now x y)
+              slot.old.0 slot.old.1.new
+        }
         panics_only_if {
             ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
             ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
-            ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
         }
     {
         let items = std::mem::take(&mut slot.0);
-        slot.1 = move_each(items, f);
+        let mut rest = std::mem::take(&mut slot.1);
+        // each_part accepts arbitrary batches. cut_back proves this guard
+        // never fires for the batches we submit.
+        if items.len() != rest.len() {
+            return;
+        }
+        for item in items {
+            let (cell, tail) = core::slice::patterns::split_first_mut(rest);
+            cell.put(f(item));
+            rest = tail;
+        }
     });
-    join_back(slots, len)
+    drop(slots);
+    output.into_vec(len)
 }
 
 #[partial]
@@ -59,32 +79,24 @@ fn move_each<T: Drop, U: Drop, F: Fn<0>(T) -> U>(items: Vec<T>, f: &F) -> Vec<U>
     outputs
 }
 
-/// Cuts off parts of `width` items from the end, so that each item moves once. The first slot holds
-/// the end. Each has an empty vector for its results.
-fn cut_back<T: Drop, U: Drop>(mut items: Vec<T>, width: usize) -> Vec<(Vec<T>, Vec<U>)>
+/// Cut matching suffixes from both sides. The first batch holds the last
+/// inputs and the unique borrow of their final positions.
+fn cut_back<T: Drop, U>(mut items: Vec<T>, output: &mut [Slot<U>], width: usize) -> Vec<Batch<'_, T, U>>
     requires positive { 0 < width }
+    requires same { length items ≡ length output.old }
     requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
-    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
-    ensures { backward (λ slot. slot.0) result ≡ items }
+    ensures inputs { backward (λ slot. slot.0) result ≡ items }
+    ensures outputs { backward (λ slot. slot.1.new) result ≡ output.new }
+    ensures sizes { Every (λ slot. length slot.0 ≡ length slot.1.old) result }
 {
     let mut slots = Vec::new();
+    let mut rest = output;
     while items.len() > width {
         let keep = items.len() - width;
-        slots.push((items.split_off(keep), Vec::new()));
+        let (front, back) = rest.split_at_mut(keep);
+        slots.push((items.split_off(keep), back));
+        rest = front;
     }
-    slots.push((items, Vec::new()));
+    slots.push((items, rest));
     slots
-}
-
-/// Joins the results, beginning with the last slot.
-fn join_back<T: Drop, U: Drop>(mut slots: Vec<(Vec<T>, Vec<U>)>, len: usize) -> Vec<U>
-    requires item_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
-    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
-    ensures { result ≡ backward (λ slot. slot.1) slots }
-{
-    let mut all = Vec::with_capacity(len);
-    while let Some((_, mut part)) = slots.pop() {
-        all.append(&mut part);
-    }
-    all
 }

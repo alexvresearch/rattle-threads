@@ -5,13 +5,15 @@ from Prim.Native.Nat use ℕ, max, min, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌�
 from Rattle.threads_loops.specs use Counted, Folded, Grouped, Partition, Rest, Spans, Total, backward, joined
 from Rattle.threads_pieces.specs use Every, Paired, chunk
 from Rattle.threads_loops.crate.proofs.Joining use
-    all-chunks, counted-chunks, taken, backward-append, backward-paired, counted-at, every-parts, every-span, group-parts, join-parts,
-    join-spans, no-items, paired-weaken, parts-full, push-tail, split-last, units
-from native.List use drop, length, length-drop, take, take-append-drop
+    all-chunks, counted-chunks, taken, backward-append, counted-at, every-parts, every-span, group-parts, join-parts,
+    join-spans, no-items, paired-weaken, parts-full, push-tail, units
+from native.List use drop, length, length-drop, length-take_of_le, take, take_of_length-le, take-append-drop
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
+use Rattle.threads_loops.crate.proofs.Owned as owned
+pub mod Owned
 pub mod Joining
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
 
@@ -164,72 +166,131 @@ owned-move_each-returns g it =
     subst (Paired post it.args.items) (append-nil it.loop-item.outputs)
       (it.loop-item.invariant.done [] (subst (λ xs. Paired post xs []) (sym none) tt))
 
+pub owned-map_owned-closure-1-Fn-call-f-allowed : needs.owned-map_owned-closure-1-Fn-call-f-allowed-goal
+owned-map_owned-closure-1-Fn-call-f-allowed g it = λ does. inl (_, _, does)
+
+pub owned-map_owned-closure-1-Fn-call-loop-item-preserved : needs.owned-map_owned-closure-1-Fn-call-loop-item-preserved-goal
+owned-map_owned-closure-1-Fn-call-loop-item-preserved g it =
+    let post = owned.Wrote (g.F-Fn.post it.args.self.now.f.now) in
+    let first : it.loop-item.item-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+    let wrote : it.loop-item.rest.new ≡ Some it.f.result ∷ it.borrow-rest.new = grind default_tactic in
+    record {
+      size = grind default_tactic;
+      done = λ later. it.loop-item.invariant.done
+        (subst (λ xs. Paired post xs it.loop-item.rest.new) (sym first)
+          (subst (Paired post (it.in-Some.field-0 ∷ it.borrow-next.new)) (sym wrote)
+            ((it.f.result, refl, it.f.ensures.value), later)));
+    }
+
+pub owned-map_owned-closure-1-Fn-call-returns : needs.owned-map_owned-closure-1-Fn-call-returns-goal
+owned-map_owned-closure-1-Fn-call-returns g it =
+    let post = owned.Wrote (g.F-Fn.post it.args.self.now.f.now) in
+    let none : it.loop-item.item-iterator ≡ [] = grind default_tactic in
+    let empty = no-items it.loop-item.rest.new (grind default_tactic) in
+    let complete = it.loop-item.invariant.done
+      (subst (λ xs. Paired post xs it.loop-item.rest.new) (sym none)
+        (subst (Paired post []) (sym empty) tt)) in
+    grind (default_tactic, complete)
+
 pub owned-cut_back-loop-items-init : needs.owned-cut_back-loop-items-init-goal
-owned-cut_back-loop-items-init g it = record {
-      whole = ap (λ now. it.args.items ++ backward (λ slot. slot.0) now) it.new-slots.ensures.value
+owned-cut_back-loop-items-init g it =
+    let read : owned.Batch g.T.Value g.U.Value → List (Option g.U.Value) = λ b. b.1.new in
+    record {
+      inputs = ap (λ now. it.args.items ++ backward (λ slot. slot.0) now) it.new-slots.ensures.value
         ∙ append-nil it.args.items;
+      outputs = ap (λ now. it.args.output.new ++ backward read now) it.new-slots.ensures.value
+        ∙ append-nil it.args.output.new;
+      same = it.requires.same;
+      sizes = subst (Every owned.Fits) (sym it.new-slots.ensures.value) tt;
     }
 
 pub owned-cut_back-loop-items-preserved : needs.owned-cut_back-loop-items-preserved-goal
 owned-cut_back-loop-items-preserved g it =
     let old = it.loop-items.items in
+    let rest = it.loop-items.rest in
     let slots = it.loop-items.slots in
-    let read : List g.T.Value × List g.U.Value → List g.T.Value = λ slot. slot.0 in
+    let inv = it.loop-items.invariant in
+    let front = it.split_at_mut-front.result.0 in
+    let back = it.split_at_mut-front.result.1 in
+    let batch : owned.Batch g.T.Value g.U.Value = (it.split_off.result, back) in
+    let read : owned.Batch g.T.Value g.U.Value → List g.T.Value = λ b. b.0 in
+    let write : owned.Batch g.T.Value g.U.Value → List (Option g.U.Value) = λ b. b.1.new in
     let both : it.borrow-split_off.new ++ it.split_off.result ≡ old =
       grind (default_tactic, take-append-drop it.keep.result old) in
+    let n = it.keep.result in
+    let short : n ≤ length old = grind default_tactic in
+    let same : length it.borrow-split_off.new ≡ length front.old =
+      grind (default_tactic, length-take_of_le n old short, length-take_of_le n rest.old (omega only (short, inv.same))) in
+    let fit : length it.split_off.result ≡ length back.old =
+      grind (default_tactic, length-drop n old, length-drop n rest.old) in
     record {
-      whole = ap (λ now. it.borrow-split_off.new ++ backward read now) it.push.ensures.value
-        ∙ ap (λ now. it.borrow-split_off.new ++ now) (backward-append read slots (it.split_off.result, it.new.result))
-        ∙ sym (append_assoc it.borrow-split_off.new it.split_off.result (backward read slots))
-        ∙ ap (λ now. now ++ backward read slots) both ∙ it.loop-items.invariant.whole;
+      inputs = ap (λ now. it.borrow-split_off.new ++ backward read now) it.push.ensures.value
+        ∙ owned.cut read it.borrow-split_off.new old it.args.items slots batch both inv.inputs;
+      outputs = ap (λ now. now ++ backward write it.borrow-push.new) (sym it.end-front)
+        ∙ ap (λ now. front.new ++ backward write now) it.push.ensures.value
+        ∙ owned.cut write front.new rest.new it.args.output.new slots batch
+          (sym (it.end-rest ∙ it.split_at_mut-front.ensures.writes_back)) inv.outputs;
+      same = same;
+      sizes = subst (Every owned.Fits) (sym it.push.ensures.value) (owned.snoc slots batch inv.sizes fit);
     }
 
-pub owned-cut_back-returns : needs.owned-cut_back-returns-goal
-owned-cut_back-returns g it =
-    let read : List g.T.Value × List g.U.Value → List g.T.Value = λ slot. slot.0 in
-    ap (backward read) it.push-2.ensures.value
-      ∙ backward-append read it.loop-items.slots (it.loop-items.items, it.new-2.result)
-      ∙ it.loop-items.invariant.whole
+pub owned-cut_back-returns-clause-inputs : needs.owned-cut_back-returns-clause-inputs-goal
+owned-cut_back-returns-clause-inputs g it =
+    let read : owned.Batch g.T.Value g.U.Value → List g.T.Value = λ slot. slot.0 in
+    let pushed : it.borrow-push-3.new ≡ it.loop-items.slots ++ [ (it.loop-items.items, it.loop-items.rest) ] = grind default_tactic in
+    ap (backward read) pushed
+      ∙ backward-append read it.loop-items.slots (it.loop-items.items, it.loop-items.rest)
+      ∙ it.loop-items.invariant.inputs
 
-pub owned-join_back-loop-slots-preserved : needs.owned-join_back-loop-slots-preserved-goal
-owned-join_back-loop-slots-preserved g it =
-    let slots = it.loop-slots.slots in
-    let slot = it.in-Some.field-0 in
-    let all = it.loop-slots.all in
-    let rest = it.borrow-pop.new in
-    let read : List g.T.Value × List g.U.Value → List g.U.Value = λ slot. slot.1 in
-    let split : slots ≡ rest ++ [ slot ] =
-      split-last slots slot (sym it.pop.ensures.last ∙ it.in-Some.is)
-        ∙ ap (λ now. now ++ [ slot ]) (sym it.pop.ensures.rest) in
-    record {
-      whole = ap (λ now. now ++ backward read rest) it.append.ensures.elements
-        ∙ append_assoc all slot.1 (backward read rest)
-        ∙ ap (λ now. all ++ now) (sym (backward-append read rest slot))
-        ∙ ap (λ now. all ++ backward read now) (sym split) ∙ it.loop-slots.invariant.whole;
-    }
+pub owned-cut_back-returns-clause-outputs : needs.owned-cut_back-returns-clause-outputs-goal
+owned-cut_back-returns-clause-outputs g it =
+    let write : owned.Batch g.T.Value g.U.Value → List (Option g.U.Value) = λ slot. slot.1.new in
+    let pushed : it.borrow-push-3.new ≡ it.loop-items.slots ++ [ (it.loop-items.items, it.loop-items.rest) ] = grind default_tactic in
+    ap (backward write) pushed
+      ∙ backward-append write it.loop-items.slots (it.loop-items.items, it.loop-items.rest)
+      ∙ it.loop-items.invariant.outputs
 
-pub owned-join_back-returns : needs.owned-join_back-returns-goal
-owned-join_back-returns g it =
-    let read : List g.T.Value × List g.U.Value → List g.U.Value = λ slot. slot.1 in
-    let none = no-items it.loop-slots.slots (it.pop.ensures.some it.in-None.is) in
-    sym (append-nil it.loop-slots.all) ∙ sym (ap (λ now. it.loop-slots.all ++ backward read now) none)
-      ∙ it.loop-slots.invariant.whole
+pub owned-cut_back-returns-clause-sizes : needs.owned-cut_back-returns-clause-sizes-goal
+owned-cut_back-returns-clause-sizes g it =
+    subst (Every owned.Fits) (sym (grind default_tactic))
+      (owned.snoc it.loop-items.slots (it.loop-items.items, it.loop-items.rest)
+        it.loop-items.invariant.sizes it.loop-items.invariant.same)
+
+pub owned-map_owned-into_vec-requires-clause-full : needs.owned-map_owned-into_vec-requires-clause-full-goal
+owned-map_owned-into_vec-requires-clause-full g it =
+    let post = g.F-Fn.post it.args.f.now in
+    let batches = it.cut_back-slots.result in
+    let cells = it.borrow-as_mut_slice.new in
+    let n = it.len-len.result in
+    let size : length cells ≡ n = grind default_tactic in
+    let old : batches ≡ it.deref_mut.result.old = grind default_tactic in
+    let written = owned.complete post _ it.deref_mut.result.old it.deref_mut.result.new
+      (subst (Every owned.Fits) old it.cut_back-slots.ensures.sizes)
+      it.each_part.ensures.value (λ x y ran. ran.lower) in
+    let inputs = ap (backward (λ b. b.0)) (sym old) ∙ it.cut_back-slots.ensures.inputs in
+    let outputs = ap (backward (λ b. b.1.new)) (sym old) ∙ it.cut_back-slots.ensures.outputs in
+    let same = take_of_length-le cells {i = n} (omega only size) ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    let order = subst (Paired (owned.Wrote post) it.args.items) (outputs ∙ sym same)
+      (subst (λ xs. Paired (owned.Wrote post) xs (backward (λ b. b.1.new) it.deref_mut.result.old)) inputs written) in
+    owned.full post it.args.items (take n cells) order
 
 pub owned-map_owned-returns : needs.owned-map_owned-returns-goal
 owned-map_owned-returns g it =
     let post = g.F-Fn.post it.args.f.now in
-    let Slot : Type 0 = List g.T.Value × List g.U.Value in
-    let Gives : Slot → Slot → Type 0 = λ old new. Paired post old.0 new.1 in
-    let slots : it.deref_mut.result.old ≡ it.cut_back-slots.result = grind default_tactic in
-    let kept : it.deref_mut.result.new ≡ it.borrow-deref_mut.new = grind default_tactic in
-    let ran = backward-paired post Gives (λ slot. slot.0) (λ slot. slot.1) (λ _ _ does. does)
-      it.deref_mut.result.old it.deref_mut.result.new
-      (paired-weaken _ Gives it.deref_mut.result.old it.deref_mut.result.new (λ _ _ does. does.lower)
-        it.each_part.ensures.value) in
-    let from = ap (backward (λ slot. slot.0)) slots ∙ it.cut_back-slots.ensures.value in
-    let to = ap (backward (λ slot. slot.1)) kept ∙ sym it.join_back.ensures.value in
-    subst (λ now. Paired post now it.join_back.result) from
-      (subst (Paired post (backward (λ slot. slot.0) it.deref_mut.result.old)) to ran)
+    let batches = it.cut_back-slots.result in
+    let cells = it.borrow-as_mut_slice.new in
+    let n = it.len-len.result in
+    let size : length cells ≡ n = grind default_tactic in
+    let old : batches ≡ it.deref_mut.result.old = grind default_tactic in
+    let written = owned.complete post _ it.deref_mut.result.old it.deref_mut.result.new
+      (subst (Every owned.Fits) old it.cut_back-slots.ensures.sizes)
+      it.each_part.ensures.value (λ x y ran. ran.lower) in
+    let inputs = ap (backward (λ b. b.0)) (sym old) ∙ it.cut_back-slots.ensures.inputs in
+    let outputs = ap (backward (λ b. b.1.new)) (sym old) ∙ it.cut_back-slots.ensures.outputs in
+    let same = take_of_length-le cells {i = n} (omega only size) ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    let order = subst (Paired (owned.Wrote post) it.args.items) (outputs ∙ sym same)
+      (subst (λ xs. Paired (owned.Wrote post) xs (backward (λ b. b.1.new) it.deref_mut.result.old)) inputs written) in
+    owned.ordered post it.args.items (take n cells) it.into_vec.result order it.into_vec.ensures.value
 
 pub ranges-count-f-allowed : needs.ranges-count-f-allowed-goal
 ranges-count-f-allowed g it = λ does. inl (_, _, does)
