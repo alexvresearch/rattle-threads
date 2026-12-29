@@ -42,7 +42,9 @@ The [search example](examples/search.rt) finds the first high sample.
 
 `Pool::filter_map` and `Pool::filter_owned` write parallel decisions into
 one vector. The caller counts matches, requests space for exactly that
-many items and collects them in order.
+many items and collects them in order. For large batches,
+[`Pool::compact`](examples/compact.rt) can count and pack stored decisions
+in parallel and move the results into checked, disjoint output slices.
 
 `Pool::for_callers` plans shared helper capacity for a known number of callers.
 It does not enforce a process limit.
@@ -62,5 +64,4 @@ it reports both lengths without mapping a prefix.
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
 2. Jobs that start more jobs in the same scope.
-3. Compact matches in parallel with per-part counts and checked output offsets.
-4. Sorting. Until then, Rattle Parallel has it.
+3. Sorting. Until then, Rattle Parallel has it.

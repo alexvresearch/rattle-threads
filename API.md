@@ -44,6 +44,7 @@ shows how to validate an offset and count before changing any rows.
 | `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
 | `filter_owned(items, keep)` (main, unreleased) | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
 | `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
+| `compact(decisions)` (main, unreleased) | Consumes a `Vec<Option<U>>`. Moves the values inside `Some` into a vector in input order. Empty and all-`None` inputs both give an empty vector. |
 | `map_owned(items, f)` | Moves each item into its call. Returns the results in input order. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
 | `generate(len, f)` (main, unreleased) | Returns a fresh vector with `f(i)` at each index in `0..len`. Writes directly into the final storage. Zero length makes no calls. |
@@ -80,6 +81,22 @@ the callback. The allocator can provide extra capacity.
 The input remains borrowed. As with `map`, the proof establishes the result
 on return under the callback and drop preconditions. It does not establish
 termination or track callback side effects.
+
+For a large batch of decisions, [`pool.compact(decisions)`](examples/compact.rt)
+can split collection across workers. To produce the decisions and collect
+them in one expression, use `pool.compact(pool.map(&items, f))`. This
+evaluates `f` once per input. Values must implement `Send` and `Drop`.
+
+Workers count and pack the matches in each partition. The caller sums the
+counts and requests one slot per match. Workers move the packed values
+into disjoint slices at offsets determined by the earlier counts. An
+empty partition takes no slots. The allocator can provide extra capacity.
+
+The extra scheduling and temporary vectors can cost more than they save
+on small batches. Start with `filter_map` and measure your workload before
+switching. With a budget of one or fewer than two decisions, `compact`
+uses the same serial collection loop as `filter_map`. The parallel path
+depends on scheduler progress.
 
 The [print example](examples/zip_map.rt) uses `zip_map` to pair weighted
 batches with rates. `zip_map` checks lengths before calling `map_range`,

@@ -8,15 +8,17 @@ from std.Bool use Bool, true, false, cond
 use Rattle.threads.crate.proofs.Batch as batch
 from Rattle.threads.crate.proofs.Mutable use complete, filled, ordered, pending
 pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
-from Rattle.threads_loops.specs use Counted, Partition
+from Rattle.threads_loops.specs use Counted, Partition, joined
 from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired, chunk
-from native.List use drop, drop_left, get_elem?, length, length-drop, length-take_of_le, take, take_of_length-le, take_left, take-append-drop
-from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
-from std.Logic use inl, inr
+from native.List use drop, drop_left, get_elem?, length, length-append, length-drop, length-take_of_le, take, take_of_length-le, take_left, take-append-drop
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr
 from std.Path use ap, refl, ◌≡◌, ◌∙◌, subst, sym
 
 use Rattle.threads.crate.proofs.Fresh as fresh
+use Rattle.threads.crate.proofs.Compact as compact
+pub mod Compact
 pub mod Fresh
 pub mod Mutable
 pub mod Batch
@@ -478,13 +480,14 @@ filter-compact-loop-decision-preserved g it =
 pub filter-compact-returns : needs.filter-compact-returns-goal
 filter-compact-returns g it =
     let none : it.loop-decision.decision-iterator ≡ [] = grind default_tactic in
-    sym (append-nil it.loop-decision.values)
+    compact.checked it.args.decisions it.loop-decision.values
+      (sym (append-nil it.loop-decision.values)
       ∙ ap (λ ds. it.loop-decision.values ++ kept ds) (sym none)
-      ∙ it.loop-decision.invariant.all
+      ∙ it.loop-decision.invariant.all)
 
 pub filter-impl-Pool-filter_map-returns : needs.filter-impl-Pool-filter_map-returns-goal
 filter-impl-Pool-filter_map-returns g it =
-    (it.map.result, it.map.ensures.value, it.compact.ensures.value)
+    (it.map.result, it.map.ensures.value, it.compact.ensures.value.0)
 
 pub filter-emit-returns : needs.filter-emit-returns-goal
 filter-emit-returns g it =
@@ -908,3 +911,159 @@ mod _ ⦃the-scope-Handle-read : scope-Handle-read-Hidden {𝓁}⦄
       let none : it.loop-handle.handle-iterator ≡ [] = grind default_tactic in
       subst (Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) it.args.handles) (append-nil _)
         (it.loop-handle.invariant.done [] (rw none tt))
+
+pub filter-pack-loop-decision-preserved : needs.filter-pack-loop-decision-preserved-goal
+filter-pack-loop-decision-preserved g it =
+    let d = it.in-Some.field-0.old in
+    let rest = it.borrow-next.new.rest.old in
+    let first : it.loop-decision.decision-iterator.rest.old ≡ d ∷ rest = grind default_tactic in
+    let taken : it.take.result ≡ d = grind default_tactic in
+    record {
+      all = ap (λ xs. xs ++ kept rest) it.emit.ensures.value
+        ∙ append_assoc it.loop-decision.values (emitted it.take.result) (kept rest)
+        ∙ ap (λ ds. it.loop-decision.values ++ kept ds) (sym (first ∙ ap (λ x. x ∷ rest) (sym taken)))
+        ∙ it.loop-decision.invariant.all;
+    }
+
+pub filter-pack-returns : needs.filter-pack-returns-goal
+filter-pack-returns g it =
+    let none : it.loop-decision.decision-iterator.rest.old ≡ [] = grind default_tactic in
+    sym (append-nil it.loop-decision.values)
+      ∙ ap (λ ds. it.loop-decision.values ++ kept ds) (sym none)
+      ∙ it.loop-decision.invariant.all
+
+pub filter-total-loop-part-preserved : needs.filter-total-loop-part-preserved-goal
+filter-total-loop-part-preserved g it =
+    let first : it.loop-part.part-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    let step = ap (λ xs. length (joined xs)) first
+      ∙ length-append it.in-Some.field-0.now (joined it.borrow-next.new) in
+    record { all = omega only (step, it.loop-part.invariant.all, it.count.is, it.len.ensures.value); }
+
+pub filter-total-overflow_add-count : needs.filter-total-overflow_add-count-goal
+filter-total-overflow_add-count g it =
+    let first : it.loop-part.part-iterator ≡ it.in-Some.field-0.now ∷ it.borrow-next.new = grind default_tactic in
+    let step = ap (λ xs. length (joined xs)) first
+      ∙ length-append it.in-Some.field-0.now (joined it.borrow-next.new) in
+    grind (default_tactic, step)
+
+pub filter-total-returns : needs.filter-total-returns-goal
+filter-total-returns g it =
+    let none : it.loop-part.part-iterator ≡ [] = grind default_tactic in
+    omega only (ap (λ xs. length (joined xs)) none, it.loop-part.invariant.all)
+
+pub filter-assign-split_at_mut-front-requires : needs.filter-assign-split_at_mut-front-requires-goal
+filter-assign-split_at_mut-front-requires g it =
+    let first : it.loop-part.part-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+    let step = ap (λ xs. length (joined xs)) first
+      ∙ length-append it.in-Some.field-0 (joined it.borrow-next.new) in
+    omega only (step, it.loop-part.invariant.same, it.len-2.ensures.value)
+
+pub filter-assign-loop-part-preserved : needs.filter-assign-loop-part-preserved-goal
+filter-assign-loop-part-preserved g it =
+    let xs = it.loop-part.batches in
+    let remaining = it.loop-part.rest in
+    let part = it.in-Some.field-0 in
+    let tail = it.borrow-next.new in
+    let front = it.split_at_mut-front.result.0 in
+    let batch : compact.Batch g.U.Value = (part, front) in
+    let inv = it.loop-part.invariant in
+    let first : it.loop-part.part-iterator ≡ part ∷ tail = grind default_tactic in
+    let step = ap (λ vs. length (joined vs)) first ∙ length-append part (joined tail) in
+    let n = it.len-2.result in
+    let size = it.len-2.ensures.value in
+    let fits : n ≤ length remaining.old = omega only (step, inv.same, size) in
+    let fit = sym size ∙ sym (length-take_of_le n remaining.old fits)
+      ∙ sym (ap length it.split_at_mut-front.ensures.front) in
+    let write : compact.Batch g.U.Value → List (Option g.U.Value) = λ b. b.1.new in
+    let read : compact.Batch g.U.Value → List g.U.Value = λ b. b.0 in
+    let written : remaining.new ≡ front.new ++ it.borrow-rest.new = grind default_tactic in
+    record {
+      same = grind (default_tactic, step, length-drop n remaining.old);
+      inputs = ap (λ vs. vs ++ tail) (ap (map read) it.push.ensures.value ∙ map-append read xs [ batch ])
+        ∙ append_assoc (map read xs) [ part ] tail
+        ∙ ap (λ vs. map read xs ++ vs) (sym first) ∙ inv.inputs;
+      outputs = ap (λ vs. joined vs ++ it.borrow-rest.new)
+          (ap (map write) it.push.ensures.value ∙ map-append write xs [ batch ])
+        ∙ compact.extend (map write xs) front.new it.borrow-rest.new
+        ∙ ap (λ vs. joined (map write xs) ++ vs) (sym written) ∙ inv.outputs;
+      sizes = subst (Every compact.Fits) (sym it.push.ensures.value) (compact.snoc xs batch inv.sizes fit);
+    }
+
+pub filter-assign-returns-clause-inputs : needs.filter-assign-returns-clause-inputs-goal
+filter-assign-returns-clause-inputs g it =
+    let none : it.loop-part.part-iterator ≡ [] = grind default_tactic in
+    let inputs = map (λ b. b.0) it.loop-part.batches in
+    sym (append-nil inputs) ∙ ap (λ vs. inputs ++ vs) (sym none) ∙ it.loop-part.invariant.inputs
+
+pub filter-assign-returns-clause-outputs : needs.filter-assign-returns-clause-outputs-goal
+filter-assign-returns-clause-outputs g it =
+    let none : it.loop-part.part-iterator ≡ [] = grind default_tactic in
+    let empty = no-items it.loop-part.rest.new (grind (default_tactic, ap (λ vs. length (joined vs)) none)) in
+    let outputs = joined (map (λ b. b.1.new) it.loop-part.batches) in
+    sym (append-nil outputs) ∙ ap (λ vs. outputs ++ vs) (sym empty) ∙ it.loop-part.invariant.outputs
+
+pub filter-place-loop-value-preserved : needs.filter-place-loop-value-preserved-goal
+filter-place-loop-value-preserved g it =
+    let first : it.loop-value.value-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
+    let wrote : it.loop-value.rest.new ≡ Some it.in-Some.field-0 ∷ it.borrow-rest.new = grind default_tactic in
+    record {
+      same = grind default_tactic;
+      done = λ later. it.loop-value.invariant.done
+        (wrote ∙ ap (λ vs. Some it.in-Some.field-0 ∷ vs) later ∙ sym (ap (map Some) first));
+    }
+
+pub filter-place-returns : needs.filter-place-returns-goal
+filter-place-returns g it =
+    let none : it.loop-value.value-iterator ≡ [] = grind default_tactic in
+    let empty = no-items it.loop-value.rest.new (grind default_tactic) in
+    it.loop-value.invariant.done (empty ∙ sym (ap (map Some) none))
+
+pub filter-impl-Pool-compact-total-count-requires-clause-fits : needs.filter-impl-Pool-compact-total-count-requires-clause-fits-goal
+filter-impl-Pool-compact-total-count-requires-clause-fits g it =
+    let parts = it.map_chunks_mut-parts.result in
+    let decisions = it.args.decisions in
+    let before : it.deref_mut.result.old ≡ decisions = grind default_tactic in
+    let packed = compact.packed (λ _ part answer. Lift (answer ≡ kept part.old))
+        (max it.max-width.result 1) 0 parts
+        it.deref_mut.result.old it.deref_mut.result.new it.map_chunks_mut-parts.ensures.ordered
+        (λ i part answer here. here.lower)
+      ∙ ap kept before in
+    let bound = compact.bound decisions in
+    grind (default_tactic, packed, bound)
+
+pub filter-impl-Pool-compact-into_vec-requires-clause-full : needs.filter-impl-Pool-compact-into_vec-requires-clause-full-goal
+filter-impl-Pool-compact-into_vec-requires-clause-full g it =
+    let old = it.deref_mut-2.result.old in
+    let same : old ≡ it.assign-batches.result = grind default_tactic in
+    let counted : length it.borrow-as_mut_slice.new ≡ it.total-count.result = grind default_tactic in
+    let cells = take_of_length-le it.borrow-as_mut_slice.new {i = it.total-count.result} (omega only counted)
+      ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    let writes = compact.wrote _ old it.deref_mut-2.result.new (rw same it.assign-batches.ensures.sizes)
+      it.each_mut.ensures.value (λ b c ran. ran.lower) in
+    let inputs = ap (map (λ b. b.0)) same ∙ it.assign-batches.ensures.inputs in
+    let outputs = ap (λ bs. joined (map (λ b. b.1.new) bs)) same ∙ it.assign-batches.ensures.outputs in
+    let full = cells ∙ sym outputs ∙ writes ∙ ap (λ vs. map Some (joined vs)) inputs in
+    rw full (compact.full (joined it.map_chunks_mut-parts.result))
+
+pub filter-impl-Pool-compact-returns : needs.filter-impl-Pool-compact-returns-goal
+filter-impl-Pool-compact-returns g it =
+    let parts = it.map_chunks_mut-parts.result in
+    let decisions = it.args.decisions in
+    let before : it.deref_mut.result.old ≡ decisions = grind default_tactic in
+    let packed = compact.packed (λ _ part answer. Lift (answer ≡ kept part.old))
+        (max it.max-width.result 1) 0 parts
+        it.deref_mut.result.old it.deref_mut.result.new it.map_chunks_mut-parts.ensures.ordered
+        (λ i part answer here. here.lower)
+      ∙ ap kept before in
+    let old = it.deref_mut-2.result.old in
+    let same : old ≡ it.assign-batches.result = grind default_tactic in
+    let counted : length it.borrow-as_mut_slice.new ≡ it.total-count.result = grind default_tactic in
+    let cells = take_of_length-le it.borrow-as_mut_slice.new {i = it.total-count.result} (omega only counted)
+      ∙ it.as_mut_slice.ensures.after ∙ it.end-value in
+    let writes = compact.wrote _ old it.deref_mut-2.result.new (rw same it.assign-batches.ensures.sizes)
+      it.each_mut.ensures.value (λ b c ran. ran.lower) in
+    let inputs = ap (map (λ b. b.0)) same ∙ it.assign-batches.ensures.inputs in
+    let outputs = ap (λ bs. joined (map (λ b. b.1.new) bs)) same ∙ it.assign-batches.ensures.outputs in
+    let full = cells ∙ sym outputs ∙ writes ∙ ap (λ vs. map Some (joined vs)) inputs in
+    compact.checked decisions it.into_vec.result
+      (compact.unique it.into_vec.result (joined parts) (sym it.into_vec.ensures.value ∙ full) ∙ packed)

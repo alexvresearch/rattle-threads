@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `Pool::compact` collects stored `Some` values in order with optional parallel processing for large batches. `filter_map` keeps its existing serial collection step.
+
 - `./run test` now also refuses worker starts in a temporary copy and compares the answers with serial execution.
 - `threads::join_handles` collects existing scoped jobs in handle order, including handles retained after a pending poll.
 - `Pool::map`, `Pool::map_owned`, `Pool::map_range` and `Pool::zip_map` now write parallel results into the final vector, avoiding a separate result vector per chunk.

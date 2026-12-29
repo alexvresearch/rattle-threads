@@ -1,0 +1,63 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Hit<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Hit<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn keep(i: usize, mode: usize) -> bool {
+    match mode {
+        0 => false,
+        1 => true,
+        2 => i % 19 == 0,
+        _ => i < 3 || (i >= 509 && i < 700) || i == 2047 || i >= 4089,
+    }
+}
+
+fn check(pool: &Pool, len: usize, mode: usize) {
+    let ids: Vec<_> = (0usize..len).collect();
+    let calls: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
+    let serial: Vec<_> = ids.iter().filter(|i| keep(**i, mode)).map(|i| *i).collect();
+    let baseline = pool.filter_map(&ids, |i: &usize| {
+        if keep(*i, mode) { Some(*i) } else { None }
+    });
+    assert_eq!(baseline, serial);
+    {
+        let decisions = pool.map(&ids, |i: &usize| {
+            calls[*i].fetch_add(1, Relaxed);
+            if keep(*i, mode) { Some(Hit(*i, &drops[*i])) } else { None }
+        });
+        let hits = pool.compact(decisions);
+        assert_eq!(hits.len(), serial.len());
+        for j in 0..hits.len() {
+            assert_eq!(hits[j].0, serial[j]);
+        }
+        for i in 0..len {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(drops[i].load(Relaxed), 0);
+        }
+    }
+    for i in 0..len {
+        assert_eq!(drops[i].load(Relaxed), if keep(i, mode) { 1 } else { 0 });
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        let values = pool.compact(vec![None, Some(7usize), Some(1), None, Some(7)]);
+        assert_eq!(values, vec![7usize, 1, 7]);
+        assert_eq!(values.capacity(), Vec::<usize>::with_capacity(3).capacity());
+        for len in [0usize, 1, 2, 3, 31, 32, 33, 1027, 4099] {
+            for mode in 0usize..4 {
+                check(&pool, len, mode);
+            }
+        }
+        println!("budget {budget} ordered compaction, calls and drops ok");
+    }
+}

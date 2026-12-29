@@ -1,0 +1,18 @@
+use threads::Pool;
+
+// A scan produces an optional alert for every sample. Keep the readings
+// in acquisition order, even when separate workers pack adjacent runs.
+fn main() {
+    let pool = Pool::new(4);
+    let samples: Vec<_> = (0usize..262144).collect();
+    let decisions = pool.map(&samples, |sample: &usize| {
+        let sensor = *sample % 32;
+        let temperature = (*sample / 32) % 100;
+        if temperature >= 99 { Some((*sample, sensor)) } else { None }
+    });
+    let alerts = pool.compact(decisions);
+    assert_eq!(alerts.len(), 81 * 32);
+    assert_eq!(alerts[0], (3168, 0));
+    assert_eq!(alerts[32], (6368, 0));
+    println!("{} alerts in sample order", alerts.len());
+}

@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
+from Rattle.threads_loops.specs use joined
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired
@@ -235,3 +236,35 @@ mod _ ⦃the-scope-Handle-read : scope-Handle-read-Hidden {𝓁}⦄
         → Paired (λ h answer. g.F-FnOnce.post h.job.1 tt answer) now.args.handles (now.answers ++ tail);
     };
   }
+
+abbrev pub filter-pack : (g : _) → goal.filter-pack-given {0} g
+filter-pack g = record {
+  loop-decision = λ now. record {
+    all : now.values ++ kept now.decision-iterator.rest.old ≡ kept now.args.decisions.old;
+  };
+}
+
+abbrev pub filter-total : (g : _) → goal.filter-total-given {0} g
+filter-total g = record {
+  loop-part = λ now. record {
+    all : now.count + length (joined now.part-iterator) ≡ length (joined now.args.parts.now);
+  };
+}
+
+abbrev pub filter-assign : (g : _) → goal.filter-assign-given {0} g
+filter-assign g = record {
+  loop-part = λ now. record {
+    same : length (joined now.part-iterator) ≡ length now.rest.old;
+    inputs : map (λ b. b.0) now.batches ++ now.part-iterator ≡ now.args.parts;
+    outputs : joined (map (λ b. b.1.new) now.batches) ++ now.rest.new ≡ now.args.output.new;
+    sizes : Every (λ b. length b.0 ≡ length b.1.old) now.batches;
+  };
+}
+
+abbrev pub filter-place : (g : _) → goal.filter-place-given {0} g
+filter-place g = record {
+  loop-value = λ now. record {
+    same : length now.value-iterator ≡ length now.rest.old;
+    done : now.rest.new ≡ map Some now.value-iterator → now.args.output.new ≡ map Some now.args.values;
+  };
+}

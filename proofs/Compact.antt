@@ -1,0 +1,84 @@
+mod Compact where
+from Prim.Native.Nat use ℕ, min, suc, zero, ◌+◌, ◌≤◌
+from Rattle.threads.specs use Chunks, kept
+from Rattle.threads_loops.specs use joined
+from Rattle.threads_pieces.specs use Every, Paired
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use MutValue
+from native.List use drop, get_elem?, length, take, take-append-drop
+from std.List use List, [], append-nil, append_assoc, map, map-append, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Cutting a sequence of decisions never changes which values are kept or
+-- their relative order, including when a whole partition contributes none.
+distribute : {U : Type 0} (xs ys : List (Option U)) → kept (xs ++ ys) ≡ kept xs ++ kept ys
+distribute [] ys = refl
+distribute (None ∷ xs) ys = distribute xs ys
+distribute (Some x ∷ xs) ys = ap (λ tail. x ∷ tail) (distribute xs ys)
+
+pub bound : {U : Type 0} (ds : List (Option U)) → length (kept ds) ≤ length ds
+bound [] = omega
+bound (None ∷ ds) = omega only (bound ds)
+bound (Some _ ∷ ds) = omega only (bound ds)
+
+pub checked : {U : Type 0} (ds : List (Option U)) (xs : List U) → xs ≡ kept ds
+    → (xs ≡ kept ds) × (length xs ≡ length (kept ds)) × (length xs ≤ length ds)
+checked ds xs exact = (exact, ap length exact, omega only (ap length exact, bound ds))
+
+pub packed : {U : Type 0} (P : ℕ → MutValue (List (Option U)) → List U → Type 0)
+    (width start : ℕ) (parts : List (List U)) (before after : List (Option U))
+    → Chunks P width start parts before after
+    → ((i : ℕ) (part : MutValue (List (Option U))) (answer : List U) → P i part answer → answer ≡ kept part.old)
+    → joined parts ≡ kept before
+packed P width start [] before after (empty, _) _ = sym (ap kept empty)
+packed P width start (xs ∷ parts) before after (_, here, more) each =
+    let n = min (length before) width in
+    let front = each start (record { old = take n before; new = take n after }) xs here in
+    let tail = packed P width (start + n) parts (drop n before) (drop n after) more each in
+    ap (λ v. v ++ joined parts) front ∙ ap (λ v. kept (take n before) ++ v) tail
+      ∙ sym (distribute (take n before) (drop n before)) ∙ ap kept (take-append-drop n before)
+
+abbrev pub Batch : Type 0 → Type 0
+Batch U = List U × MutValue (List (Option U))
+
+abbrev pub Fits : {U : Type 0} → Batch U → Type 0
+Fits b = length b.0 ≡ length b.1.old
+
+pub snoc : {U : Type 0} (xs : List (Batch U)) (x : Batch U)
+    → Every Fits xs → Fits x → Every Fits (xs ++ [ x ])
+snoc [] x _ fit = (fit, tt)
+snoc (_ ∷ xs) x (first, rest) fit = (first, snoc xs x rest fit)
+
+pub extend : {U : Type 0} (xs : List (List U)) (x tail : List U)
+    → joined (xs ++ [ x ]) ++ tail ≡ joined xs ++ (x ++ tail)
+extend [] x tail = ap (λ v. v ++ tail) (append-nil x)
+extend (first ∷ xs) x tail =
+    append_assoc first (joined (xs ++ [ x ])) tail
+      ∙ ap (λ v. first ++ v) (extend xs x tail)
+      ∙ sym (append_assoc first (joined xs) (x ++ tail))
+
+-- Each unique destination borrow records its own final values. Appending
+-- these slices gives exactly one occupied slot per retained value.
+pub wrote {ℓ} : {U : Type 0} (P : Batch U → Batch U → Type ℓ)
+    (before after : List (Batch U)) → Every Fits before → Paired P before after
+    → ((b c : Batch U) → P b c → Fits b → b.1.new ≡ map Some b.0)
+    → joined (map (λ b. b.1.new) before) ≡ map Some (joined (map (λ b. b.0) before))
+wrote P [] [] _ _ _ = refl
+wrote P [] (_ ∷ _) _ bad _ = absurd bad.lower
+wrote P (_ ∷ _) [] _ bad _ = absurd bad.lower
+wrote P (b ∷ bs) (c ∷ cs) (fit, rest) (ran, more) each =
+    ap (λ v. v ++ joined (map (λ b. b.1.new) bs)) (each b c ran fit)
+      ∙ ap (λ v. map Some b.0 ++ v) (wrote P bs cs rest more each)
+      ∙ sym (map-append Some b.0 (joined (map (λ b. b.0) bs)))
+
+pub full : {U : Type 0} (xs : List U) → (i : ℕ) → get_elem? (map Some xs) i ≡ Some None → ⊥
+full [] i bad = absurd (cc only bad)
+full (_ ∷ _) zero bad = absurd (cc only bad)
+full (_ ∷ xs) (suc i) bad = full xs i bad
+
+pub unique : {U : Type 0} (xs ys : List U) → map Some xs ≡ map Some ys → xs ≡ ys
+unique [] [] _ = refl
+unique [] (_ ∷ _) bad = absurd (cc only bad)
+unique (_ ∷ _) [] bad = absurd (cc only bad)
+unique (x ∷ xs) (y ∷ ys) same =
+    ap (λ z. z ∷ xs) (cc only same) ∙ ap (λ tail. y ∷ tail) (unique xs ys (cc only same))
