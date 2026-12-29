@@ -2,11 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.needs {𝓁} as needs
 from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
-from Rattle.threads_crew.specs use Closed, offered
+from Rattle.threads_crew.specs use Attempts, Closed, offered
 from Rattle.threads_crew.types use Helper, Offer
 from RattleGenerated.Prelude use None, Option, Some
 from native.List use get_elem?, length, take
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -95,3 +95,15 @@ impl-Board-take-returns-clause-some it = λ helper gave. elim it.match-pop.branc
                 (sym (ap (λ now. now.offers) it.end-self ∙ it.pop.ensures.rest)))
       | inr way ↦ absurd (cc only (gave, way.value-2-is))
     ]
+
+-- An empty slot cannot produce a value during any finite run of removals.
+empty-attempts : {A : Type 0} (slot : Option A) → slot ≡ None
+    → (later : List (Option A)) (final : Option A) → Attempts slot later final
+    → (later ≡ map (λ _. None) later) × (final ≡ None)
+empty-attempts slot empty [] final same = (refl, same ∙ empty)
+empty-attempts slot empty (out ∷ rest) final (after, (got, cleared), more) =
+    let tail = empty-attempts after cleared rest final more in
+    (cc only (got, empty, tail.0), tail.1)
+
+pub scope-take_slot-returns-clause-exclusive : needs.scope-take_slot-returns-clause-exclusive-goal
+scope-take_slot-returns-clause-exclusive g it = empty-attempts it.args.slot.new (grind default_tactic)

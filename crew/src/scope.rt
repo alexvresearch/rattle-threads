@@ -1,6 +1,7 @@
 //! Jobs that borrow, on threads that wait between calls.
 
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from Rattle.threads_crew.specs use EmptyAfter, Transfer };
 ghost { from std.Path use ◌≡◌ };
 
 use std::cell::{HasKey, Seen};
@@ -106,6 +107,15 @@ pub struct Answer<F: Drop + FnOnce<0>() -> T, T: Drop> {
     ghost right: { (it : T) → result ≡ Some it → F-FnOnce.post job.1 tt it },
 }
 
+/// Only the first removal since the last write can obtain a value.
+fn take_slot<A: Drop>(slot: &mut Option<A>) -> Option<A>
+    ensures transfer { Transfer slot.old slot.new result }
+    ensures exclusive { EmptyAfter slot.new }
+    panics_only_if { ⊥ }
+{
+    slot.take()
+}
+
 /// It stays the answer of the same closure.
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> HasKey for Answer<F, T> {
     ghost Key = { F };
@@ -167,9 +177,10 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
                 ensures claimed { (result ≡ state.old.work) × (state.new.work ≡ None) × (state.new.result ≡ state.old.result) }
+                ensures exclusive { EmptyAfter state.new.work }
                 ensures its { (work : _) → result ≡ Some work → work ≡ state.old.job.1 }
                 panics_only_if { ⊥ }
-            { state.work.take() },
+            { take_slot(&mut state.work) },
         )
     }
 
@@ -225,9 +236,10 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
                 ensures taken { (result ≡ state.old.result) × (state.new.result ≡ None) × (state.new.work ≡ state.old.work) }
+                ensures exclusive { EmptyAfter state.new.result }
                 ensures right { (it : _) → result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
                 panics_only_if { ⊥ }
-            { state.result.take() },
+            { take_slot(&mut state.result) },
         )
     }
 }

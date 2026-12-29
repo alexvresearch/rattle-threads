@@ -81,6 +81,11 @@ Publishing an answer preserves the work slot. Taking an answer clears its slot a
 work alone. The proof uses a snapshot taken under the lock, since another thread can claim the
 answer as soon as the lock is released.
 
+Both removals use [the same helper](crew/src/scope.rt). Its [proof](crew/proofs/Lib.antt)
+covers any finite sequence of later removals from the same slot with no intervening write.
+Every one returns `None` and the slot stays empty. Publishing an answer starts a new
+sequence for the answer slot. This does not count publications or prove worker progress.
+
 The board reserves one thread only while below the requested count. A failed start subtracts
 one from the current count, down to zero. The proof of `staff` distinguishes the count observed
 at success from the count before a failed reservation. The spin checks its last observation
@@ -89,18 +94,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 113 function declarations. Tests and examples are separate.
+The four library source trees contain 114 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 55 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 51 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 52 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 108 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 109 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
