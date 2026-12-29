@@ -36,7 +36,8 @@ in job order and drops all jobs in later windows.
 after a failure. The [balance example](examples/try_map_until_error.rt)
 keeps the original balances if any deduction fails.
 
-`find_index`, `any` and `all` skip windows after a decisive result.
+`find_index`, `any` and `all` share a cutoff to skip later items in the
+current window and skip all subsequent windows.
 The [search example](examples/search.rt) finds the first high sample.
 
 `Pool::filter_map` and `Pool::filter_owned` write parallel decisions into
@@ -60,7 +61,6 @@ it reports both lengths without mapping a prefix.
 ## Next
 
 1. Use it in [Rattle Parallel](https://github.com/alexvresearch/rattle-parallel) and [Rattle Tensor](https://github.com/alexvresearch/rattle-tensor), which have their own workers so far.
-2. Skip work inside a search window when no earlier match can be missed.
-3. Jobs that start more jobs in the same scope.
-4. Compact matches in parallel with per-part counts and checked output offsets.
-5. Sorting. Until then, Rattle Parallel has it.
+2. Jobs that start more jobs in the same scope.
+3. Compact matches in parallel with per-part counts and checked output offsets.
+4. Sorting. Until then, Rattle Parallel has it.

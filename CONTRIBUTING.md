@@ -52,7 +52,7 @@ integer overflow and panics.
 | [Loops](loops/specs/Lib.antt) | There is one result for each item or index, in order, and it is what the callback gave for that one |
 | Batches that skip later windows | Each successful result belongs to its job. On failure, `FirstError` gives a successful prefix and the indexed job's error. [Tests](tests/try_join_all_until_error.rt) check completion of the active window and drops of skipped captures. |
 | Maps that skip later windows | [`FirstError`](specs/Lib.antt) relates each earlier input to a success and the indexed input to the returned error. The in-place method preserves the original vector on failure. [Tests](tests/try_map_until_error.rt) count calls and drops. |
-| Search | [`First`](specs/Lib.antt) relates the answer to every preceding predicate result and the decisive result, or all results when no such item exists. [Runtime tests](tests/search.rt) count calls across window boundaries. |
+| Search | [`First`](specs/Lib.antt) relates the answer to every preceding predicate result and the decisive result, or all results when no such item exists. The ordered pass fills any missing prefix votes, so the proof works even for arbitrary cutoff reads. The comparison and minimum laws cover the cutoff arithmetic. Atomic visibility, scheduling and termination remain outside the proof. [Runtime tests](tests/search.rt) count calls per index and check skipping within a window. |
 | `filter_owned` | The mask pairs each item with its predicate result. The output contains the true entries in order, with exactly the counted length, bounded by the input length. Counting and compaction terminate. [Tests](tests/filter_owned.rt) check calls and drops. |
 | `filter_map` | Each input has a corresponding optional result satisfying the callback contract. The count used to request output storage equals the length of the ordered sequence of `Some` values and is bounded by the number of decisions. The result is exactly that sequence. Counting and compaction terminate. [Tests](tests/filter_map.rt) count calls and drops. |
 | `zip_map` | Each output belongs to the pair at its index. A mismatch reports both lengths and requires no accepted callback inputs. |
@@ -94,18 +94,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 114 function declarations. Tests and examples are separate.
+The four library source trees contain 115 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 55 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 52 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 53 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 109 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 110 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

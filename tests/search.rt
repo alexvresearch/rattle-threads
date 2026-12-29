@@ -21,24 +21,65 @@ fn compare(pool: &Pool, len: usize, first: usize) {
     assert_eq!(found, if hit { Some(first) } else { None });
     assert_eq!(delay.load(Relaxed), if hit { 4096 } else { 0 });
     let width = if pool.threads() == 1 { 1 } else { 1024 };
-    let visited = if hit { ((first / width + 1) * width).min(len) } else { len };
-    for i in 0usize..len {
-        assert_eq!(calls[i].load(Relaxed), if i < visited { 1 } else { 0 });
-    }
-    let checks = AtomicUsize::new(0);
+    let limit = if hit { ((first / width + 1) * width).min(len) } else { len };
+    check_calls(&calls, first, limit);
+
+    let some: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
     assert_eq!(pool.any(items, |x: &usize| {
-        checks.fetch_add(1, Relaxed);
+        some[*x - 1].fetch_add(1, Relaxed);
         *x > first
     }), hit);
-    assert_eq!(checks.load(Relaxed), visited);
+    check_calls(&some, first, limit);
+
+    let every: Vec<_> = (0usize..len).map(|_| AtomicUsize::new(0)).collect();
     assert_eq!(pool.all(items, |x: &usize| {
-        checks.fetch_add(1, Relaxed);
+        every[*x - 1].fetch_add(1, Relaxed);
         *x <= first
     }), !hit);
-    assert_eq!(checks.load(Relaxed), 2 * visited);
+    check_calls(&every, first, limit);
+}
+
+fn check_calls(calls: &[AtomicUsize], first: usize, limit: usize) {
+    for i in 0usize..calls.len() {
+        let count = calls[i].load(Relaxed);
+        assert!(count <= 1);
+        if i <= first {
+            assert_eq!(count, 1);
+        } else if i >= limit {
+            assert_eq!(count, 0);
+        }
+    }
+}
+
+// With two workers the first range contains both indices. After index
+// zero succeeds, the same worker must observe its own cutoff at one.
+fn within_window() {
+    let pool = Pool::new(2);
+    let items: Vec<_> = (0usize..1024).collect();
+    let second = AtomicUsize::new(0);
+    assert_eq!(pool.find_index(&items, |i: &usize| {
+        if *i == 1 {
+            second.fetch_add(1, Relaxed);
+        }
+        *i == 0
+    }), Some(0));
+    assert!(pool.any(&items, |i: &usize| {
+        if *i == 1 {
+            second.fetch_add(1, Relaxed);
+        }
+        *i == 0
+    }));
+    assert!(!pool.all(&items, |i: &usize| {
+        if *i == 1 {
+            second.fetch_add(1, Relaxed);
+        }
+        *i != 0
+    }));
+    assert_eq!(second.load(Relaxed), 0);
 }
 
 fn main() {
+    within_window();
     for budget in [0usize, 1, 2, 4, 8] {
         let pool = Pool::new(budget);
         let values = [1usize, 9, 4, 12];

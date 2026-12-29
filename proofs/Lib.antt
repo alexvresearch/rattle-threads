@@ -517,21 +517,33 @@ search-cut : {T : Type 0} (n : ℕ) (items front tail : List T)
 search-cut n items front tail a b =
     ap (λ xs. xs ++ tail) a ∙ ap (λ xs. take n items ++ xs) b ∙ take-append-drop n items
 
-search-size : {T : Type 0} (P : T → Bool → Type 0) (xs tail : List T) (votes : List Bool)
+search-size : {T V : Type 0} (P : T → V → Type 0) (xs tail : List T) (votes : List V)
     → Paired P xs votes → length votes + length tail ≡ length (xs ++ tail)
 search-size P [] tail [] _ = omega
 search-size P [] tail (_ ∷ _) impossible = absurd impossible.lower
 search-size P (_ ∷ _) tail [] impossible = absurd impossible.lower
 search-size P (_ ∷ xs) tail (_ ∷ votes) (_, more) = omega only (search-size P xs tail votes more)
 
-pub search-search-map-votes-requires-clause-accepts : needs.search-search-map-votes-requires-clause-accepts-goal
-search-search-map-votes-requires-clause-accepts g it =
+-- The arithmetic of a single fetch_min update, independent of scheduling.
+search-lower : (old hit : ℕ) → (min old hit ≤ old) × (min old hit ≤ hit)
+    × ((i : ℕ) → i < old → i < hit → i < min old hit)
+search-lower old hit = (omega, omega, λ i before earlier. omega)
+
+pub search-search-closure-1-Fn-call-f-answer-allowed : needs.search-search-closure-1-Fn-call-f-answer-allowed-goal
+search-search-closure-1-Fn-call-f-answer-allowed g it = λ does. (_, _, does)
+
+pub search-search-map_range-votes-requires-clause-accepts : needs.search-search-map_range-votes-requires-clause-accepts-goal
+search-search-map_range-votes-requires-clause-accepts g it =
     let pre : g.T.Value → Type 0 = λ item. g.F-Fn.pre it.args.f.now (record { now = item }) in
     let part = it.split_at-part.result.0.now in
     let tail = it.split_at-part.result.1.now in
     let same = search-cut it.min.result it.loop-rest.rest.now part tail
       it.split_at-part.ensures.front it.split_at-part.ensures.rest in
-    (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).0
+    let ready = (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).0 in
+    λ i _ inside. record { lower = record {
+      inside = grind default_tactic;
+      ready = fresh.ready pre part ready i;
+    }; }
 
 pub search-search-loop-vote-init : needs.search-search-loop-vote-init-goal
 search-search-loop-vote-init g it =
@@ -541,11 +553,16 @@ search-search-loop-vote-init g it =
     let tail = it.split_at-part.result.1.now in
     let same = search-cut it.min.result it.loop-rest.rest.now part tail
       it.split_at-part.ensures.front it.split_at-part.ensures.rest in
-    let votes : it.into_iter.result ≡ it.map-votes.result = grind default_tactic in
-    let paired = subst (Paired post part) (sym votes) it.map-votes.ensures.value in
-    let size = search-size post part tail it.into_iter.result paired ∙ ap length same in
+    let votes : it.into_iter.result ≡ it.map_range-votes.result = grind default_tactic in
+    let checked : g.T.Value → Option Bool → Type 0 = λ x vote. (v : Bool) → vote ≡ Some v → post x v in
+    let answers = fresh.paired checked _ part it.map_range-votes.result 0 _
+      (grind default_tactic) it.map_range-votes.ensures.value (λ i x y at here.
+        let shift : i ≡ 0 + i = omega in
+        here.lower x (subst (λ j. get_elem? part j ≡ Some x) shift at)) in
+    let paired = subst (Paired checked part) (sym votes) answers in
+    let size = search-size checked part tail it.into_iter.result paired ∙ ap length same in
     record {
-      pending = part;
+      accepts = (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).0;
       paired = paired;
       ready = (search-ready pre part tail (subst (Every pre) (sym same) it.loop-rest.invariant.ready)).1;
       count = omega only (size, it.loop-rest.invariant.count);

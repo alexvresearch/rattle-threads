@@ -43,8 +43,8 @@ callback and perform them only after the update succeeds.
 
 Use [search](../API.md#search-main-unreleased) when only the first match
 or a yes or no answer matters. The lowest matching index wins even if a
-later item finishes first. Search can skip later windows, so predicates
-should not be responsible for recording every reading.
+later item finishes first. Search can skip items even within the current
+window, so predicates should not be responsible for recording every reading.
 
 To keep complete recordings, pass their vector to
 [`filter_owned`](../examples/filter_owned.rt). The predicate borrows each

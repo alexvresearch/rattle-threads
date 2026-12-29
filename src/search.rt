@@ -4,7 +4,11 @@ ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from std.Bool use true, false };
 ghost { from std.Path use ◌≡◌ };
 
+ghost { from native.List use get_elem?, length };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+
 use crate::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 impl Pool {
     /// Return the lowest matching index, relative to this slice.
@@ -63,7 +67,18 @@ impl Pool {
     }
 }
 
-// Finish the current window before deciding whether to start the next.
+// Only a decisive vote lowers the exclusive bound. Reading an older,
+// larger bound may admit extra work.
+#[inline]
+#[never_panics]
+fn eligible(index: usize, bound: usize) -> bool
+    ensures earlier { index < bound → result ≡ true }
+    ensures skipped { result ≡ false → bound ≤ index }
+    ensures later { bound ≤ index → result ≡ false }
+{
+    index < bound
+}
+
 // A caller working alone only needs to test one item at a time.
 #[partial]
 #[never_panics]
@@ -79,9 +94,39 @@ fn search<T: Sync, F: Fn<0>(&T) -> bool + Sync>(
     let mut index = 0usize;
     while !rest.is_empty() {
         let (part, tail) = rest.split_at(rest.len().min(width));
-        let votes = threads_loops::map(threads, part, f);
+        let cutoff = AtomicUsize::new(part.len());
+        let votes = threads_loops::map_range(threads, 0, part.len(), &|i: usize|
+            requires inside { i < length part.now }
+            requires ready {
+                (item : _) → get_elem? part.now i ≡ Some item → F-Fn.pre f.now (record { now = item })
+            }
+            ensures {
+                (item : _) → get_elem? part.now i ≡ Some item →
+                (value : _) → result ≡ Some value → F-Fn.post f.now (record { now = item }) value
+            }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        {
+            if eligible(i, cutoff.load(Relaxed)) {
+                let answer = f(&part[i]);
+                if answer == target {
+                    cutoff.fetch_min(i, Relaxed);
+                }
+                Some(answer)
+            } else {
+                None
+            }
+        });
+        // Don't rely on an atomic observation as evidence of a hit. If
+        // the prefix has a gap, evaluate only that missing predicate.
+        let mut pending = part;
         for vote in votes {
-            if vote == target {
+            let (item, more) = pending.split_first().unwrap();
+            pending = more;
+            let answer = match vote {
+                Some(value) => value,
+                None => f(item),
+            };
+            if answer == target {
                 return Some(index);
             }
             index += 1;

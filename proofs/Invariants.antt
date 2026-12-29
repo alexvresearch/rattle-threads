@@ -123,14 +123,15 @@ search-search g = record {
         now.args.target 0 now.args.items.now result;
   };
   loop-vote = λ now. record {
-    pending : List g.T.Value;
-    paired : Paired (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
-        pending now.vote-iterator;
+    paired : Paired (λ item vote. (value : _) → vote ≡ Some value →
+        g.F-Fn.post now.args.f.now (record { now = item }) value)
+        now.pending.now now.vote-iterator;
+    accepts : Every (λ item. g.F-Fn.pre now.args.f.now (record { now = item })) now.pending.now;
     ready : Every (λ item. g.F-Fn.pre now.args.f.now (record { now = item })) now.tail.now;
     count : now.index + length now.vote-iterator + length now.tail.now ≡ length now.args.items.now;
     done : (result : _) →
       First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
-        now.args.target now.index (pending ++ now.tail.now) result →
+        now.args.target now.index (now.pending.now ++ now.tail.now) result →
       First (λ item value. g.F-Fn.post now.args.f.now (record { now = item }) value)
         now.args.target 0 now.args.items.now result;
   };

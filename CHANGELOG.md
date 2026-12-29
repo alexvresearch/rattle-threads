@@ -11,7 +11,7 @@
 - `Handle::join_with` pairs a scoped job with work on the caller. A pending `try_join` now proves the entire handle model is preserved.
 - `Pool::try_join_all_until_error` finishes the failing window and drops unstarted jobs. `try_join_all` still runs every job.
 - `try_map_until_error` and `try_map_in_place_until_error` skip later windows after an error. The in-place method keeps the original vector on failure.
-- `Pool::find_index`, `any` and `all` search a slice and skip later windows once the answer is known.
+- `Pool::find_index`, `any` and `all` share a cutoff within each search window and skip later windows once the answer is known.
 - `Pool::filter_map` keeps matching results from a borrowed slice in input order and requests space for exactly the matches. Both filters now write parallel decisions into one vector.
 - `Pool::for_callers` checks a total budget and sizes the shared helper group for simultaneous callers.
 - `Pool::zip_map` maps two slices in order and reports both lengths before any callback if they differ.

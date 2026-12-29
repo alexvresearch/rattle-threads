@@ -103,12 +103,17 @@ when it mustn't.
 | `all(&items, f)` | Whether every item passes. | `true` |
 
 With a budget of one, the search stops at the first decisive item. Larger
-budgets test consecutive windows of up to 1,024 items. Each window runs to
-completion on the shared pool. Calls within it may finish in any order.
-The caller checks results in input order and starts no further window after
-a match (or a failed test for `all`). Up to 1,023 items after the answer
-can still be tested. Use a predicate whose answer is independent of call
-order. Use `each` or `map` for work that must run on the entire slice.
+budgets test consecutive windows of up to 1,024 items. When a worker finds
+a match (a failed test for `all`), it lowers a shared cutoff so other workers
+can skip later items in that window. Calls already in progress finish.
+The caller checks votes in input order and starts no further window after
+a decisive result.
+
+Each index through the decisive item is tested exactly once. Up to 1,023
+later items in its window may also be tested, each at most once. With no
+decisive item, every index is tested once. Calls within a window may finish
+in any order. Use a predicate whose answer is independent of call order.
+Use `each` or `map` for work that must run on the entire slice.
 
 ## Chunks
 
