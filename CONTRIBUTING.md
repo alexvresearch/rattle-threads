@@ -10,6 +10,7 @@ into it. To use your own build of the compiler instead, set
 | Command | What it checks |
 | --- | --- |
 | `./run test` | Every call with several budgets, with drops, errors, nested calls and several callers |
+| `./run test-optimized` | Same as `./run test`. Threads already runs these programs with `-O3`. |
 | `./run prove` | The proofs of the whole library |
 | `./run check` | Tests, examples and proofs |
 | `./run benches/speed.rt` | [Times](benches/README.md) |

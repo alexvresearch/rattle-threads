@@ -38,7 +38,7 @@ compile() {
 case "${1:-example}" in
     build-workload) compile benches/workload.rt build ;;
     example) compile examples/quickstart.rt ;;
-    test)
+    test|test-optimized)
         for main in crew/tests/main.rt pieces/tests/main.rt loops/tests/main.rt tests/*.rt; do
             compile "$main"
         done
@@ -62,5 +62,5 @@ case "${1:-example}" in
         ;;
     check) ./run test; for file in examples/*.rt examples/labels/src/main.rt examples/plans/src/main.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
-    *) echo 'usage: ./run [example|build-workload|test|prove|check|path/to/file.rt]' >&2; exit 2 ;;
+    *) echo 'usage: ./run [example|build-workload|test|test-optimized|prove|check|path/to/file.rt]' >&2; exit 2 ;;
 esac
