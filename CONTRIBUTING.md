@@ -126,9 +126,30 @@ cover panic safety. They do not specify scheduling or the number of jobs run.
 Planning the work, the board operations under the lock, and the bounded spins before sleep
 are also proved to end.
 
+### A borrowed join with a termination contract
+
+The [two-plan example](examples/plans/src/lib.rt) uses the standard
+library's [direct join](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/thread.rt).
+It borrows two cost slices and a pool for its planning budget. Each
+callback runs `weighted_chunks`, which terminates for any input. The
+[contract](examples/plans/specs/Lib.antt) keeps each ordered partition
+or overflow result tied to its own input.
+
+The termination proof requires the call's lock limit to exceed
+`exit_limit 0`. The child callback has to terminate under the standard
+library's lower child limit and the caller's callback under its current
+limit. Both planners satisfy these obligations without waiting on locks.
+This relies on the standard library's thread progress guarantees. It
+gives no time bound. Even with a one-slot plan the example asks for a
+new thread. Refusal can abort the program. Shared pool calls instead
+let the caller take work after a refused helper start.
+
+Run `./run examples/plans/src/main.rt` for the input checks.
+`./run prove` includes `//examples/plans:plans`.
+
 ### What is not proved
 
-- **That a call returns.** Every call that uses other threads goes through the standard library's
+- **That shared jobs return.** Shared jobs go through the standard library's
   `thread::scope` and `Deferred`, because your callbacks may borrow. Both are marked `#[partial]`,
   which means that they promise nothing about ending. The same limit applies to
   `KeyedMutex::with` when a job claims work or transfers an answer. The standard library

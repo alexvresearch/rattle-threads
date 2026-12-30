@@ -1,0 +1,36 @@
+#![targets("x86_64-linux")]
+#![total]
+ghost { from Prim.Native.Nat use ◌<◌, ◌^◌ };
+ghost { from Rattle.os.specs.Local use exit_limit };
+ghost { from Rattle.plans.specs use Plan };
+ghost { from RattleGenerated.Prelude use usize_bits };
+
+use threads::Pool;
+
+/// Prepare independent ingest and export plans. Only the planning budget
+/// comes from the pool. The join uses one new thread and the caller.
+#[never_panics]
+pub fn plan_pair(
+    pool: &Pool,
+    ingest: &[usize],
+    export: &[usize],
+) -> (Option<Vec<(usize, usize)>>, Option<Vec<(usize, usize)>>)
+    ensures first { Plan (2 ^ usize_bits) pool.now.threads ingest.now result.0 }
+    ensures second { Plan (2 ^ usize_bits) pool.now.threads export.now result.1 }
+    total_if { exit_limit 0 < this-call.lock_limit }
+{
+    std::thread::join(
+        move ||
+            requires { ⊤ }
+            ensures { Plan (2 ^ usize_bits) pool.now.threads ingest.now result }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { pool.weighted_chunks(ingest) },
+        move ||
+            requires { ⊤ }
+            ensures { Plan (2 ^ usize_bits) pool.now.threads export.now result }
+            total_if { ⊤ }
+            panics_only_if { ⊥ }
+        { pool.weighted_chunks(export) },
+    )
+}

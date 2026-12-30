@@ -1,0 +1,28 @@
+use plans::plan_pair;
+use threads::Pool;
+
+fn main() {
+    let ingest = [8usize, 4, 4, 2, 2, 2, 1, 1];
+    let export = [0usize; 5];
+    let pool = Pool::new(3);
+    let (first, second) = plan_pair(&pool, &ingest, &export);
+    assert_eq!(first, Some(vec![(0usize, 1usize), (1, 3), (3, 8)]));
+    assert_eq!(second, Some(vec![(0usize, 2usize), (2, 4), (4, 5)]));
+
+    let overflow = [usize::MAX, 1];
+    let full = [usize::MAX, 0];
+    for budget in [1usize, 2, 8] {
+        let pool = Pool::new(budget);
+        let (empty, bad) = plan_pair(&pool, &[], &overflow);
+        assert_eq!(empty, Some(Vec::new()));
+        assert_eq!(bad, None);
+        let (bad, valid) = plan_pair(&pool, &overflow, &full);
+        assert_eq!(bad, None);
+        assert_eq!(valid, pool.weighted_chunks(&full));
+        assert!(valid.is_some());
+        let (left, right) = plan_pair(&pool, &ingest, &ingest);
+        assert_eq!(left, pool.weighted_chunks(&ingest));
+        assert_eq!(right, left);
+    }
+    println!("joined plans match both inputs and isolate overflow");
+}

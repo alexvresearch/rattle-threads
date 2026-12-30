@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.plans.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+-- Carry both outcomes of weighted_chunks through each callback.
+pub plan_pair-closure-1-FnOnce-call_once-returns : needs.plan_pair-closure-1-FnOnce-call_once-returns-goal
+plan_pair-closure-1-FnOnce-call_once-returns it =
+    record { lower = (it.weighted_chunks.ensures.overflow, it.weighted_chunks.ensures.plan) }
+
+pub plan_pair-closure-2-FnOnce-call_once-returns : needs.plan_pair-closure-2-FnOnce-call_once-returns-goal
+plan_pair-closure-2-FnOnce-call_once-returns it =
+    record { lower = (it.weighted_chunks.ensures.overflow, it.weighted_chunks.ensures.plan) }
+
+-- The child plans ingest and the caller plans export.
+pub plan_pair-returns-clause-first : needs.plan_pair-returns-clause-first-goal
+plan_pair-returns-clause-first it = it.join.ensures.value.0.lower
+
+pub plan_pair-returns-clause-second : needs.plan_pair-returns-clause-second-goal
+plan_pair-returns-clause-second it = it.join.ensures.value.1.lower

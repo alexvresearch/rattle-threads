@@ -1,0 +1,14 @@
+from Prim.Native.Nat use min, ℕ, ◌<◌, ◌≤◌
+from Rattle.threads.specs use Weighted, cost
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use length
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Each input has its own overflow test and its own ordered partition.
+abbrev pub Plan : ℕ → ℕ → List ℕ → Option (List (ℕ × ℕ)) → Type 0
+Plan limit budget rows answer =
+    (answer ≡ None → limit ≤ cost rows)
+    × ((parts : _) → answer ≡ Some parts →
+       (cost rows < limit) × (length parts ≡ min budget (length rows))
+       × Weighted (length parts) 0 parts rows)
