@@ -134,11 +134,23 @@ between a recorded claim and a particular running job is the owner's
 responsibility. [Nested tests](tests/task_tree.rt) check that connection
 with real handles, including under refused helper starts.
 
+### Dedicated group shutdown
+
 A [dedicated group](src/group.rt) keeps its own scoped handles. A successful
 start preserves the full previous handle sequence and appends one handle.
 The callback receives the label and the corresponding index. A refusal or
 shutdown leaves no handles, closes the group and reports the previous
-handle count. The shutdown loop joins one handle before each increment.
+handle count.
+
+The shutdown loop adds the return value of `JoinStep::collect` for each
+handle. On return, that private helper proves both a count of one and the
+standard library’s `fulfilling` assertion for the specific handle it owned.
+[The proof](proofs/Lib.antt) takes the outcome from the scoped join.
+[The loop invariant](proofs/Invariants.antt) keeps the count plus the
+number of remaining handles equal to the original length. Only the count
+carries across iterations. The public contract leaves progress and the
+combined set of outcomes open.
+
 [Group tests](tests/group.rt) check separate stop flags for equal labels
 and callback completion before drop returns. [Refusal tests](tests/group_refusal/run.sh)
 substitute the builder failure in a temporary source copy after zero or
@@ -147,19 +159,19 @@ callback effects. Those observations are runtime checks.
 
 ### How the declarations are counted
 
-The four library source trees contain 132 function declarations. Tests and examples are separate.
+The four library source trees contain 133 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 65 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 59 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 60 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 
-In total, 126 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 127 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other six are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

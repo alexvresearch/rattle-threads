@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Release};
 use std::thread::{Builder, Scope, ScopedJoinHandle};
 
+mod member;
+
 /// A named set of dedicated threads inside one standard thread scope.
 /// Shutdown and drop both request a cooperative stop and join the group.
 pub struct WorkerGroup<'a, 'env> {
@@ -120,8 +122,7 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         self.stop.store(true, Release);
         let mut joined = 0usize;
         for worker in std::mem::take(&mut self.workers) {
-            worker.join();
-            joined += 1;
+            joined += member::JoinStep { worker }.collect();
         }
         joined
     }

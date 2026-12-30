@@ -1,6 +1,19 @@
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
+from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
+from RattleAssertions.Assertion {𝓁} use Resources, emp
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Model use left_of, right_of
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, ◌>>=◌, ◌>>◌
+from RattleTypes.Observing use observed_mono, observed_twice
+from RattleTyping.Entry {𝓁} use Entry
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
 use Rattle.threads.crate.proofs.Weight as weight
@@ -1079,3 +1092,39 @@ filter-impl-Pool-compact-returns g it =
     let full = cells ∙ sym outputs ∙ writes ∙ ap (λ vs. map Some (joined vs)) inputs in
     compact.checked decisions it.into_vec.result
       (compact.unique it.into_vec.result (joined parts) (sym it.into_vec.ensures.value ∙ full) ∙ packed)
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hidden⦄ where
+  -- Choose the handle model supplied by ScopedJoinHandle::join and
+  -- retain its actual outcome half under the same model.
+  pub group-member-impl-JoinStep-env-collect-join* : (e : Entry needs.group-member-impl-JoinStep-env-collect-subject)
+      → needs.group-member-impl-JoinStep-env-collect-join*-goal e
+  group-member-impl-JoinStep-env-collect-join* _ _ _ _ _ _ _ = record {
+    kept = emp;
+    gives = λ _ _. by do
+      begin [ "alive", "known", "rest" ]
+      have [] [ "kept" ] itself
+      finish [ "alive", "rest", "kept" ] itself;
+    takes = λ result _ _ _. by do
+      begin [ "alive", "known", "outcome", "kept" ]
+      worker ← obtain "outcome" itself
+      finish [ "alive", "outcome" ] (
+          mono itself (choosing _ worker (mono (observed_mono λ _ is. (is, tt))
+            (choosing _ result itself))));
+  }
+
+  -- Repackage the saved outcome and the observation tying it to self.worker.
+  pub group-member-impl-JoinStep-env-collect-returns* : (e : Entry needs.group-member-impl-JoinStep-env-collect-subject)
+      → needs.group-member-impl-JoinStep-env-collect-returns*-goal e
+  group-member-impl-JoinStep-env-collect-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "count", "outcome", "tail" ]
+      value ← obtain "outcome" itself
+      have [ "known" ] [ "known", "same" ] (observed_twice _)
+      have [ "same", "outcome" ] [ "returned" ] itself
+      finish [ "alive", "known", "count", "returned", "tail" ]
+          (mono itself (choosing _ (needs.group-member-impl-JoinStep-env-collect-returns*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt))
+              (mono itself (mono (choosing _ value (choosing _ (left_of (right_of h.models))
+                (mono (observed_mono λ _ facts. facts.1) itself))) itself)))));
+  }

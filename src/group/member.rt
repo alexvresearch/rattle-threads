@@ -1,0 +1,29 @@
+ghost { from Rattle.std.specs.Concurrency.Thread use fulfilling };
+ghost { from RattleOwnership.Formula.Binders use fsome };
+ghost { from RattleOwnership.Model use Model };
+ghost { from std.Path use ◌≡◌ };
+
+use std::thread::ScopedJoinHandle;
+
+// Give the scoped handle a named receiver so its decoded model can be
+// used in the resource postcondition. No new field is stored in the group.
+pub(super) struct JoinStep<'env> {
+    pub(super) worker: ScopedJoinHandle<'env, ()>,
+}
+
+impl<'env> JoinStep<'env> {
+    // The loop uses the count clause. The outcome is local to this step.
+    #[inline(always)]
+    #[partial]
+    #[never_panics]
+    pub(super) fn collect(self) -> usize
+        ensures count { result ≡ 1 }
+        ensures* {
+            fsome Model λ value.
+                fulfilling (λ ends. (Self-source.decode ends self-model).worker) value
+        }
+    {
+        self.worker.join();
+        1usize
+    }
+}

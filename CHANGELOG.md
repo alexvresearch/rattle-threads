@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers.
+- `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers. Each increment in the shutdown loop now comes from a [proved join of one handle](CONTRIBUTING.md#dedicated-group-shutdown).
 
 - [`Discovery`](examples/task_tree.rt) tracks pending, claimed and completed jobs for a scope owner and refuses to close while any registered work remains.
 

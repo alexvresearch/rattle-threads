@@ -1,6 +1,14 @@
 from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
+from Rattle.threads.crate.contracts {𝓁} use group-member-impl-JoinStep-env-collect-contract
+from Rattle.threads.crate.given {𝓁} use group-member-impl-JoinStep-env-collect-given
+from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
+from Rattle.std.specs.Concurrency.Thread use fulfills, handle_of
+from RattleChecker.Starred {𝓁} use RestAfterCall
+from RattleLanguage.Types use Declarations
+from RattleOwnership.Formula.Binders use fsome
+from RattleOwnership.Model use Model
 from Rattle.threads_loops.specs use joined
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
@@ -277,3 +285,14 @@ group-impl-WorkerGroup-a-env-shutdown = record {
     count : now.joined + length now.worker-iterator ≡ length now.args.self.old.workers;
   };
 }
+
+abbrev pub group-member-impl-JoinStep-env-collect : group-member-impl-JoinStep-env-collect-given
+group-member-impl-JoinStep-env-collect = record {
+  join*-ensures = λ now. now.argument-0 ≡ handle_of now.rest;
+  returns*-requires = λ now. now.args.self.worker ≡ handle_of now.rest;
+}
+
+abbrev pub group-member-impl-JoinStep-env-collect-join*-rest :
+    ⦃hidden : Hidden⦄ → ⦃D : Declarations⦄ → RestAfterCall group-member-impl-JoinStep-env-collect-contract
+group-member-impl-JoinStep-env-collect-join*-rest _ _ worker =
+    fsome Model λ value. fulfills (handle_of worker) value
