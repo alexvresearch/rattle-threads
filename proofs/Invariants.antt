@@ -287,12 +287,15 @@ filter-place g = record {
 abbrev pub group-impl-WorkerGroup-a-env-start :
     ⦃hidden : Hidden⦄ → (g : _) → goal.group-impl-WorkerGroup-a-env-start-given {0} g
 group-impl-WorkerGroup-a-env-start g = record {
-  returns-then-closed*-requires = λ now. (count : ℕ) × (now.result ≡ Err count);
+  returns-then-closed*-requires = λ now.
+    ((count : ℕ) × (now.result ≡ Err count)) × (now.args.self.old.workers ≡ []);
   spawn_scoped-started*-ensures = λ now.
     (worker : _) → now.result ≡ Ok worker → worker ≡ handle_of now.rest;
-  returns*-requires = λ now.
-    (index : ℕ) → now.result ≡ Ok index →
-      now.args.self.new.workers ≡ now.args.self.old.workers ++ [ handle_of now.rest ];
+  returns-in-Ok*-requires = λ now.
+    (index : ℕ) × (now.result ≡ Ok index)
+      × (now.args.self.new.workers ≡ now.args.self.old.workers ++ [ handle_of now.rest ]);
+  shutdown-refused*-ensures = λ now. now.rest ≡ nil;
+  returns*-requires = λ now. (count : ℕ) × (now.result ≡ Err count);
 }
 
 abbrev pub group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest :
@@ -308,6 +311,12 @@ group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest ⦃hidden⦄ ⦃D�
         })
       (λ job. (signal : _) × g.F-FnOnce.post job.work (job.name, job.index, signal) tt)
       worker
+
+abbrev pub group-impl-WorkerGroup-a-env-start-shutdown-refused*-rest :
+    ⦃hidden : Hidden⦄ ⦃D : Declarations⦄ → RestAfterCall group-impl-WorkerGroup-a-env-start-contract
+group-impl-WorkerGroup-a-env-start-shutdown-refused*-rest ⦃hidden⦄ ⦃D⦄ g args _ =
+    let source = group-WorkerGroup-source D g.lifetime-a g.lifetime-env in
+    joined_workers (λ ends. (source.decode ends (mut_now (left_of args.models))).workers)
 
 abbrev pub group-member-impl-Drain-env-prefix : goal.group-member-impl-Drain-env-prefix-given {0}
 group-member-impl-Drain-env-prefix = record {

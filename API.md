@@ -62,13 +62,14 @@ signal. Their destructors must be able to finish without waiting for those
 workers. The enclosing standard scope manages thread teardown.
 
 On success, the [start contract](specs/Registration.antt) ties the new
-handle to its callback, label and index. When shutdown returns, the
-[join contract](specs/Joining.antt) accounts for an outcome for each
-handle the group owned on entry. Callers still receive only the count.
-The additional evidence exists in the proof. A refused start and an
-ordinary drop call shutdown internally, but their own contracts do not
-expose those outcomes. A successful join does not guarantee that
-thread-local destructors have finished.
+handle to its callback, label and index. When a start returns `Err` or
+shutdown returns, the [join contract](specs/Joining.antt) accounts for
+every handle the group owned on entry. For example, if a third start
+fails, `Err(2)` comes with proof of both earlier workers’ outcomes.
+Callers receive only the count at runtime. An ordinary drop calls
+shutdown internally but does not expose those outcomes in its contract.
+A successful join does not guarantee that thread-local destructors
+have finished.
 
 ## Loops
 

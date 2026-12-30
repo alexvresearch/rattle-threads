@@ -167,8 +167,14 @@ On return from shutdown, [the contract](specs/Joining.antt) carries the
 standard library's `fulfills` assertion for each original handle. It
 hides the result models. No result list is allocated at runtime.
 The public return value remains the number joined. The proof does not
-establish termination or distinguish stop flags. Start refusal and drop
-do not expose the collection of outcomes in their own contracts.
+establish termination or distinguish stop flags. Drop calls shutdown
+without exposing those outcomes in its own contract.
+
+The [start proof](proofs/Lib.antt) carries the same outcomes through
+a builder refusal. It uses the original handles, before shutdown clears
+the group. A closed group has no handles left, so refusing another
+start accounts for the empty list. The success branch must establish
+`Ok` and the callback promise for the appended handle.
 
 [Group tests](tests/group.rt) check separate stop flags for equal labels,
 completion before drop and per-worker effects before the enclosing scope

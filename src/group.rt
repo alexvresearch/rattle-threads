@@ -25,6 +25,7 @@ pub struct WorkerGroup<'a, 'env> {
     stop: Arc<AtomicBool>,
     workers: Vec<ScopedJoinHandle<'env, ()>>,
     closed: bool,
+    ghost closed_empty: { closed ≡ bools.true → workers ≡ empty },
 }
 
 impl<'a, 'env> WorkerGroup<'a, 'env> {
@@ -113,10 +114,12 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         match started {
             Ok(handle) => {
                 self.workers.push(handle);
-                Ok(index)
+                return Ok(index);
             }
-            Err(_) => Err(self.shutdown()),
+            Err(_) => {}
         }
+        let refused = self.shutdown();
+        Err(refused)
     }
 
     /// Signal this group, wait for every worker callback, and return the

@@ -4,7 +4,7 @@
 
 - The [scoped job proof](CONTRIBUTING.md#proof-coverage) carries the claim and publication through a successful poll and preserves both records on a pending poll.
 
-- `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers. A successful start links the new handle to the submitted callback, label and index. The [shutdown proof](CONTRIBUTING.md#dedicated-group-shutdown) covers an outcome for every original handle on return.
+- `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers. A successful start links the new handle to the submitted callback, label and index. The [proof](CONTRIBUTING.md#dedicated-group-shutdown) covers every original handle when shutdown returns or a start returns `Err`.
 
 - [`Discovery`](examples/task_tree.rt) tracks pending, claimed and completed jobs for a scope owner and refuses to close while any registered work remains.
 

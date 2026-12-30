@@ -7,7 +7,7 @@ from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-
 from RattleAssertions.Assertion {𝓁} use Resources, emp
 from RattleOwnership.Builtin {𝓁} use HasBuiltins
 from RattleOwnership.Ends use Ends
-from RattleOwnership.Model use left_of, number_of, right_of
+from RattleOwnership.Model use left_of, nil, number_of, right_of
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleSpecs.Contract {𝓁} use the_logic
@@ -16,7 +16,7 @@ from RattleSpecs.Proofs.SepDerived {𝓁} use on_left, on_right
 from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing
 from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, ◌>>=◌, ◌>>◌
-from RattleTypes.Observing use observed_mono, observed_twice
+from RattleTypes.Observing use observed_both, observed_mono, observed_twice
 from RattleTyping.Entry {𝓁} use Entry
 from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, emitted, Chunks, Fold, Weighted, cost, more, suffix
@@ -1104,7 +1104,7 @@ filter-impl-Pool-compact-returns g it =
       (compact.unique it.into_vec.result (joined parts) (sym it.into_vec.ensures.value ∙ full) ∙ packed)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hidden⦄ where
-  -- A closed group has no spawn promise. It can only return a refusal.
+  -- The group invariant makes the original worker list empty on this exit.
   pub group-impl-WorkerGroup-a-env-start-returns-then-closed* :
       (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
       → needs.group-impl-WorkerGroup-a-env-start-returns-then-closed*-goal e
@@ -1113,10 +1113,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hi
     steps = by do
       begin [ "alive", "known", "result", "empty", "tail" ]
       have [ "known" ] [ "known", "closed" ] (observed_twice _)
+      have [ "closed" ] [ "refused", "none" ] (observed_twice _)
+      have [ "refused", "none", "empty" ] [ "closed" ] itself
       finish [ "alive", "known", "result", "closed", "tail" ]
           (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns-then-closed*-after e h (record {})).0
             (mono (observed_mono λ _ _. (refl, tt))
-              (mono itself (mono (observed_mono (λ _ facts. facts.1) ⨾ on_left _) itself)))));
+              (mono itself (mono (mono (observed_mono λ _ facts. facts.1.0)
+                (choosing _ [] (mono (observed_mono λ _ facts. facts.1.1) itself)) ⨾ on_left _) itself)))));
   }
 
   -- Keep the actual promise returned by Builder. The closure captures
@@ -1150,18 +1153,58 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hi
 
   -- Keep the same worker model across the match. On success the end of
   -- the owned vector must be that worker, even if labels are identical.
-  pub group-impl-WorkerGroup-a-env-start-returns* :
+  pub group-impl-WorkerGroup-a-env-start-returns-in-Ok* :
       (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
-      → needs.group-impl-WorkerGroup-a-env-start-returns*-goal e
-  group-impl-WorkerGroup-a-env-start-returns* e _ h = record {
+      → needs.group-impl-WorkerGroup-a-env-start-returns-in-Ok*-goal e
+  group-impl-WorkerGroup-a-env-start-returns-in-Ok* e _ h = record {
     same_locals = refl;
     steps = by do
       begin [ "alive", "known", "result", "promise", "tail" ]
       have [ "known" ] [ "known", "same" ] (observed_twice _)
       have [ "same", "promise" ] [ "registration" ] itself
       finish [ "alive", "known", "result", "registration", "tail" ]
-          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns*-after e h (record {})).0
+          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns-in-Ok*-after e h (record {})).0
             (mono (observed_mono λ _ _. (refl, tt))
               (mono itself (mono (choosing _ (left_of (right_of h.models))
                 (mono (observed_mono λ _ facts. facts.1) itself) ⨾ on_right _) itself)))));
+  }
+
+  -- A refused spawn appended nothing. Shutdown joined precisely the workers
+  -- owned at entry, and its outcomes replace the unused spawn promise.
+  pub group-impl-WorkerGroup-a-env-start-shutdown-refused* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
+      → needs.group-impl-WorkerGroup-a-env-start-shutdown-refused*-goal e
+  group-impl-WorkerGroup-a-env-start-shutdown-refused* _ _ _ _ _ _ _ = record {
+    kept = emp;
+    gives = λ _ _. by do
+      begin [ "alive", "known", "promise" ]
+      have [] [ "required" ] itself
+      have [] [ "kept" ] itself
+      finish [ "alive", "required", "kept" ] itself;
+    takes = λ _ _ _ _. by do
+      begin [ "alive", "known", "joined", "kept" ]
+      workers ← obtain "joined" itself
+      have [ "joined" ] [ "same", "outcomes" ] itself
+      have [ "known" ] [ "known", "copy" ] (observed_twice _)
+      have [ "copy", "same" ] [ "facts" ] (observed_both _ _)
+      finish [ "alive", "known", "facts", "outcomes" ]
+          (mono itself (choosing _ nil (mono (observed_mono λ _ _. (refl, tt))
+            (choosing _ workers (mono (observed_mono λ _ pair.
+              let ((it, ties), _) = pair.0 in
+              cc only (ties.args-self, ties.argument-0, pair.1)) itself)))));
+  }
+
+  pub group-impl-WorkerGroup-a-env-start-returns* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
+      → needs.group-impl-WorkerGroup-a-env-start-returns*-goal e
+  group-impl-WorkerGroup-a-env-start-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "joined", "tail" ]
+      have [ "known" ] [ "known", "refused" ] (observed_twice _)
+      have [ "refused", "joined" ] [ "registration" ] itself
+      finish [ "alive", "known", "result", "registration", "tail" ]
+          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt))
+              (mono itself (mono (mono (observed_mono λ _ facts. facts.1) itself ⨾ on_left _) itself)))));
   }

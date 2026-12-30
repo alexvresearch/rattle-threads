@@ -1,5 +1,6 @@
 from Prim.Native.Nat use ℕ
 from Rattle.std.specs.Concurrency.Thread use Handle, handle_of, promises
+from Rattle.threads.specs.Joining use joined
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Formula use Formula, feither, ◌⋆◌
@@ -30,13 +31,13 @@ pending {F} expected post worker =
       fobservation (λ ends. actual ends ≡ expected ends)
       ⋆ promises (handle_of worker) (λ ends _. Lift {𝓁, 𝓁} (Lift {0, 𝓁} (post (actual ends))))
 
--- A closed group refuses without spawning. After a builder call, a
--- successful result must append the very handle carrying this promise.
+-- Refusal accounts for all earlier workers. Success appends the very
+-- handle carrying the callback promise.
 abbrev pub registered {𝓁} : {F : Type 0} → Result ℕ ℕ → (before after : Ends → List Handle)
     → (Ends → Callback F) → (Callback F → Type 0) → Formula {𝓁}
 registered result before after expected post =
-    feither (fobservation (λ _. (count : ℕ) × (result ≡ Err count)))
+    feither (fobservation (λ _. (count : ℕ) × (result ≡ Err count)) ⋆ joined before)
       (fsome Model λ worker.
-        fobservation (λ ends. (index : ℕ) → result ≡ Ok index →
-          after ends ≡ appended (before ends) (handle_of worker))
+        fobservation (λ ends. (index : ℕ) × (result ≡ Ok index)
+          × (after ends ≡ appended (before ends) (handle_of worker)))
         ⋆ pending expected post worker)
