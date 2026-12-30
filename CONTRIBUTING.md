@@ -103,10 +103,20 @@ work slot belongs to the handle model, even when a worker has already claimed th
 The runner snapshots the job under the lock before removing its closure. If work
 is present, normal return supplies the published answer and the postcondition
 of that exact closure. Conversely, each publication by this runner requires that
-the snapshot held the original job. An answer already present in the snapshot
-also satisfies that job's postcondition. If both slots are empty, another runner
-may be working or a caller may have taken the answer. The snapshot cannot
-distinguish these cases.
+the snapshot held the original job.
+
+The runner moves a private `Claim` with snapshots from both sides of the
+work removal into the job when it publishes. The inline path records the
+same evidence. The [handoff proof](crew/proofs/Lib.antt) links each
+successful poll to this claim and the exact published answer, including
+when the callback returns `None`. Taking the answer leaves both records
+intact, so another runner can still see evidence of the publication even
+with both slots empty. A pending poll preserves both slots and records
+under the lock. These snapshots use no runtime storage.
+
+The mutex contract ties lock acquisitions together by the job's key.
+It does not give an ordered list of all acquisitions. The proof therefore
+does not count all successful claims or publications across threads.
 
 [Concurrent tests](tests/claim_drain.rt) mix abandoned handles, competing joins
 and collection after scope exit. Execution and drop counts are runtime checks.
@@ -159,19 +169,19 @@ callback effects. Those observations are runtime checks.
 
 ### How the declarations are counted
 
-The four library source trees contain 133 function declarations. Tests and examples are separate.
+The four library source trees contain 134 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 65 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 60 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 61 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 
-In total, 127 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 128 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other six are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

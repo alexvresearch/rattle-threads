@@ -39,3 +39,11 @@ Delivery {A} slot value =
     (slot ≡ Some value) × ((first : Option A) (later : List (Option A)) (final : Option A)
       → Attempts slot (first ∷ later) final
       → (first ≡ Some value) × (later ≡ map (λ _. None) later) × (final ≡ None))
+
+-- A poll consumes exactly the stored publication. The claim that travelled
+-- with it records both sides of the work removal, even after the job ran.
+abbrev pub Handoff : {F T : Type 0} → (F → T → Type 0) → F → T
+    → Option F → Option F → Option T → Option T → Type 0
+Handoff post job answer offered claimed published consumed =
+    Transfer offered claimed (Some job) × post job answer × Transfer published consumed (Some answer)
+      × EmptyAfter claimed × EmptyAfter consumed

@@ -158,3 +158,12 @@ mod _ ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
       needs.scope-impl-Job-Answer-F-T-end-returns-clause-delivery-goal
   scope-impl-Job-Answer-F-T-end-returns-clause-delivery g it =
       delivery _ it.args.answer (grind default_tactic)
+
+  -- The work slot was cleared at claim time. This poll has just cleared the
+  -- matching publication. Both conclusions cover all subsequent removals
+  -- of their respective slots until another write.
+  pub scope-impl-Job-Answer-F-T-take-returns-clause-handoff :
+      needs.scope-impl-Job-Answer-F-T-take-returns-clause-handoff-goal
+  scope-impl-Job-Answer-F-T-take-returns-clause-handoff g it = λ answer found.
+      (grind default_tactic, grind default_tactic, grind default_tactic,
+        empty-attempts _ (grind default_tactic), empty-attempts _ (grind default_tactic))

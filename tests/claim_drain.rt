@@ -34,11 +34,25 @@ fn batch(pool: &Pool, base: usize) {
             let Err(handle) = job.try_join() else { panic!("unreleased"); };
             if i % 3 == 0 { drop(handle); } else { retained.push((i, handle)); }
         }
+        // Poll again in reverse order while no answer can be published.
+        retained.reverse();
+        let mut pending = Vec::new();
+        for (i, handle) in retained {
+            let Err(again) = handle.try_join() else { panic!("still unreleased"); };
+            pending.push((i, again));
+        }
         gate.store(true, Release);
         let mut after = Vec::new();
-        for (i, handle) in retained {
+        for (i, handle) in pending {
             if i % 3 == 1 {
-                let answer = handle.join();
+                let answer = if i % 2 == 0 {
+                    handle.join()
+                } else {
+                    match handle.try_join() {
+                        Ok(answer) => answer,
+                        Err(job) => job.join(),
+                    }
+                };
                 assert_eq!(answer.0, base + i);
                 drop(answer);
             } else {

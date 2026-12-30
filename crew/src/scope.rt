@@ -2,7 +2,7 @@
 
 ghost { from Prim.Native.Nat use ◌<◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Transfer };
+ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Handoff, Transfer };
 ghost { from std.Path use ◌≡◌ };
 
 use std::cell::{HasKey, Seen};
@@ -78,8 +78,11 @@ impl<'a, 'env> Scope<'a, 'env> {
         let initial = Seen::of(&answer);
         if self.threads < 2 {
             // Nothing else can claim this job before it is shared.
-            let run = take_slot(&mut answer.work).unwrap();
+            let (attempt, claim) = claim_slot(&mut answer.work);
+            let run = attempt.unwrap();
             answer.result = Some(run());
+            answer.claim = claim;
+            answer.published = Seen::of(&answer.result);
             return Handle(Arc::new(Job::new(answer, initial, true)));
         }
 
@@ -113,8 +116,34 @@ pub struct Answer<F: Drop + FnOnce<0>() -> T, T: Drop> {
     job: Seen<F>,
     work: Option<F>,
     result: Option<T>,
+    /// Kept even after the answer is taken. These snapshots occupy no space.
+    claim: Claim<F>,
+    published: Seen<Option<T>>,
     ghost waits: { (it : F) → work ≡ Some it → it ≡ job.1 },
-    ghost right: { (it : T) → result ≡ Some it → F-FnOnce.post job.1 tt it },
+    ghost ready: { (it : T) → result ≡ Some it → published.1 ≡ Some it },
+    ghost source: {
+        (it : T) → published.1 ≡ Some it →
+        Transfer claim.before.1 claim.after.1 (Some job.1) × F-FnOnce.post job.1 tt it
+    },
+}
+
+/// Moves with the removed work until its runner publishes the answer.
+#[derive_where(Drop)]
+struct Claim<F> {
+    before: Seen<Option<F>>,
+    after: Seen<Option<F>>,
+}
+
+fn claim_slot<F: Drop>(slot: &mut Option<F>) -> (Option<F>, Claim<F>)
+    ensures observed { (result.1.before.1 ≡ slot.old) × (result.1.after.1 ≡ slot.new) }
+    ensures transfer { Transfer result.1.before.1 result.1.after.1 result.0 }
+    ensures exclusive { EmptyAfter slot.new }
+    panics_only_if { ⊥ }
+{
+    let before = Seen::of(&*slot);
+    let work = take_slot(&mut *slot);
+    let after = Seen::of(&*slot);
+    (work, Claim { before, after })
 }
 
 /// Only the first removal since the last write can obtain a value.
@@ -163,9 +192,11 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Answer<F, T> {
         ensures job { result.job.1 ≡ work }
         ensures offered { Delivery result.work work }
         ensures waiting { (result.work ≡ Some work) × (result.result ≡ None) }
+        ensures fresh { (result.claim.before.1 ≡ None) × (result.claim.after.1 ≡ None) × (result.published.1 ≡ None) }
     {
         let job = Seen::of(&work);
-        Answer { job, work: Some(work), result: None }
+        let claim = Claim { before: Seen::of(&None), after: Seen::of(&None) };
+        Answer { job, work: Some(work), result: None, claim, published: Seen::of(&None) }
     }
 }
 
@@ -180,6 +211,11 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         ensures published { (it : _) → result.0.1 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
         ensures identity { result.1.1.job.1 ≡ self.now.state.first.job.1 }
         ensures earlier { (it : _) → result.1.1.result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+        ensures history {
+            (it : _) → result.1.1.published.1 ≡ Some it →
+            Transfer result.1.1.claim.before.1 result.1.1.claim.after.1 (Some self.now.state.first.job.1)
+              × F-FnOnce.post self.now.state.first.job.1 tt it
+        }
         ensures claimed { (work : _) → result.1.1.work ≡ Some work → work ≡ self.now.state.first.job.1 }
         ensures lost { result.1.1.work ≡ None → result.0.1 ≡ None }
         ensures won { (work : _) → result.1.1.work ≡ Some work → result.0.1 ≡ None → ⊥ }
@@ -190,9 +226,9 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         ensures source { (it : _) → result.0.1 ≡ Some it → result.1.1.work ≡ Some self.now.state.first.job.1 }
         ensures delivery { (it : _) → result.0.1 ≡ Some it → Delivery result.0.1 it }
     {
-        let (attempt, before) = self.begin();
+        let (attempt, before, claim) = self.begin();
         let Some(work) = attempt else { return (Seen::of(&None), before); };
-        let published = self.end(work());
+        let published = self.end(work(), claim);
         self.is_done.store(true, Release);
         self.changed.notify_all();
         (published, before)
@@ -200,9 +236,15 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
 
     /// Observe the job under the lock before taking its closure.
     #[partial]
-    fn begin(&self) -> (Option<F>, Seen<Answer<F, T>>)
+    fn begin(&self) -> (Option<F>, Seen<Answer<F, T>>, Claim<F>)
         ensures job { result.1.1.job.1 ≡ self.now.state.first.job.1 }
         ensures observed { result.0 ≡ result.1.1.work }
+        ensures transfer { Transfer result.2.before.1 result.2.after.1 result.0 }
+        ensures history {
+            (it : _) → result.1.1.published.1 ≡ Some it →
+            Transfer result.1.1.claim.before.1 result.1.1.claim.after.1 (Some self.now.state.first.job.1)
+              × F-FnOnce.post self.now.state.first.job.1 tt it
+        }
         ensures its { (work : _) → result.0 ≡ Some work → work ≡ self.now.state.first.job.1 }
         ensures earlier { (it : _) → result.1.1.result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
     {
@@ -211,20 +253,29 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
                 ensures observed { result.1.1 ≡ state.old }
                 ensures earlier { (it : _) → state.old.result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
+                ensures history {
+                    (it : _) → state.old.published.1 ≡ Some it →
+                    Transfer state.old.claim.before.1 state.old.claim.after.1 (Some state.old.job.1)
+                      × F-FnOnce.post state.old.job.1 tt it
+                }
                 ensures claimed { (result.0 ≡ state.old.work) × (state.new.work ≡ None) × (state.new.result ≡ state.old.result) }
+                ensures receipt { (result.2.before.1 ≡ state.old.work) × (result.2.after.1 ≡ state.new.work) }
+                ensures kept { (state.new.claim ≡ state.old.claim) × (state.new.published ≡ state.old.published) }
                 ensures exclusive { EmptyAfter state.new.work }
                 ensures its { (work : _) → result.0 ≡ Some work → work ≡ state.old.job.1 }
                 panics_only_if { ⊥ }
             {
                 let before = Seen::of(&*state);
-                (take_slot(&mut state.work), before)
+                let (work, claim) = claim_slot(&mut state.work);
+                (work, before, claim)
             },
         )
     }
 
     /// Snapshots the slot under the lock. A join may take the answer as soon as it unlocks.
     #[partial]
-    fn end(&self, answer: T) -> Seen<Option<T>>
+    fn end(&self, answer: T, claim: Claim<F>) -> Seen<Option<T>>
+        requires transfer { Transfer claim.before.1 claim.after.1 (Some self.now.state.first.job.1) }
         requires right { F-FnOnce.post self.now.state.first.job.1 tt answer }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         ensures stored { result.1 ≡ Some answer }
@@ -232,14 +283,18 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     {
         self.state.with(
             move |state|
+                requires transfer { Transfer claim.before.1 claim.after.1 (Some state.old.job.1) }
                 requires right { F-FnOnce.post state.old.job.1 tt answer }
                 requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
                 ensures stored { (state.new.result ≡ Some answer) × (result.1 ≡ state.new.result) }
+                ensures recorded { (state.new.claim ≡ claim) × (state.new.published.1 ≡ result.1) }
                 ensures work { state.new.work ≡ state.old.work }
                 panics_only_if { ⊥ }
             {
                 state.result = Some(answer);
+                state.claim = claim;
+                state.published = Seen::of(&state.result);
                 Seen::of(&state.result)
             },
         )
@@ -268,22 +323,42 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
 
     /// Take the answer and record the job as observed under the lock.
     #[partial]
-    fn take(&self) -> (Option<T>, Seen<Answer<F, T>>)
+    fn take(&self) -> (Option<T>, Seen<Answer<F, T>>, Seen<Option<T>>)
         ensures job { result.1.1.job.1 ≡ self.now.state.first.job.1 }
         ensures observed { result.0 ≡ result.1.1.result }
+        ensures removed { Transfer result.1.1.result result.2.1 result.0 }
+        ensures source {
+            (it : _) → result.0 ≡ Some it →
+            Transfer result.1.1.claim.before.1 result.1.1.claim.after.1 (Some self.now.state.first.job.1)
+              × (result.1.1.published.1 ≡ Some it)
+        }
         ensures right { (it : _) → result.0 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+        ensures handoff {
+            (it : _) → result.0 ≡ Some it →
+            Handoff (λ job answer. F-FnOnce.post job tt answer) self.now.state.first.job.1 it
+                result.1.1.claim.before.1 result.1.1.claim.after.1 result.1.1.published.1 result.2.1
+        }
     {
         self.state.with(
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
                 ensures observed { result.1.1 ≡ state.old }
                 ensures taken { (result.0 ≡ state.old.result) × (state.new.result ≡ None) × (state.new.work ≡ state.old.work) }
+                ensures after { result.2.1 ≡ state.new.result }
+                ensures kept { (state.new.claim ≡ state.old.claim) × (state.new.published ≡ state.old.published) }
+                ensures pending { result.0 ≡ None → state.new.result ≡ state.old.result }
+                ensures source {
+                    (it : _) → result.0 ≡ Some it →
+                    Transfer state.old.claim.before.1 state.old.claim.after.1 (Some state.old.job.1)
+                      × (state.old.published.1 ≡ Some it)
+                }
                 ensures exclusive { EmptyAfter state.new.result }
                 ensures right { (it : _) → result.0 ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
                 panics_only_if { ⊥ }
             {
                 let before = Seen::of(&*state);
-                (take_slot(&mut state.result), before)
+                let answer = take_slot(&mut state.result);
+                (answer, before, Seen::of(&state.result))
             },
         )
     }
@@ -323,10 +398,14 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
 
     /// Decide from this removal, even if the worker publishes after the lock opens.
     /// Both branches transfer the owner. Only a ready poll releases it here on the caller.
-    fn finish_poll(self, poll: (Option<T>, Seen<Answer<F, T>>)) -> Result<(T, Self), Self>
+    fn finish_poll(self, poll: (Option<T>, Seen<Answer<F, T>>, Seen<Option<T>>)) -> Result<(T, Self), Self>
         requires job { poll.1.1.job.1 ≡ self.job.1 }
         requires observed { poll.0 ≡ poll.1.1.result }
-        requires right { (it : _) → poll.0 ≡ Some it → F-FnOnce.post self.job.1 tt it }
+        requires handoff {
+            (it : _) → poll.0 ≡ Some it →
+            Handoff (λ job answer. F-FnOnce.post job tt answer) self.job.1 it
+                poll.1.1.claim.before.1 poll.1.1.claim.after.1 poll.1.1.published.1 poll.2.1
+        }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         ensures ready { (it : _) → poll.1.1.result ≡ Some it → result ≡ Ok (it, self) }
@@ -334,6 +413,11 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
         ensures done {
             (ready : _) → result ≡ Ok ready →
             (ready.1 ≡ self) × (poll.1.1.result ≡ Some ready.0) × F-FnOnce.post self.job.1 tt ready.0
+        }
+        ensures delivered {
+            (ready : _) → result ≡ Ok ready →
+            Handoff (λ job answer. F-FnOnce.post job tt answer) self.job.1 ready.0
+                poll.1.1.claim.before.1 poll.1.1.claim.after.1 poll.1.1.published.1 poll.2.1
         }
         ensures retained { (handle : _) → result ≡ Err handle → (poll.1.1.result ≡ None) × (handle ≡ self) × (handle.job.1 ≡ poll.1.1.job.1) }
         panics_only_if { ⊥ }

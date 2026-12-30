@@ -205,7 +205,9 @@ Jobs can return child IDs for the owner to submit or open a fresh scope.
 See [jobs that discover more jobs](docs/README.md#jobs-that-discover-more-jobs).
 
 A handle can also be joined after its scope. Its type is `Handle<Answer<F, T>>`, where `F` is
-the closure, so leave the type out.
+the closure, so leave the type out. A pending poll reports what it saw
+under the lock. The answer can arrive before you get the handle back.
+For a job that returns an option, `Ok(None)` is a completed answer.
 
 Use [`threads::join_handles`](examples/join_handles.rt) for jobs already
 spawned in a loop. You can pass handles returned by a pending `try_join`.
