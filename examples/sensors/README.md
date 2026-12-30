@@ -48,3 +48,46 @@ following sources and the runner's ordinary `--unproved` build.
 The same pipeline also ran with rattle-threads
 `e19e5038734347375aa51fb73088b30997527d5b` and input generated outside
 the program.
+
+## Replay the pinned consumer
+
+For a repeatable comparison, use Python 3.9 or newer, Git and tar. Run these
+commands from the Threads repository root. Each local clone must contain the
+objects for its revision. The [replay script](pinned.py) archives the four
+peer commits above and Threads `226343fa1be90d6f5e88427fd4affb766a2d8cab`,
+which includes the example and runner with the same library sources as
+`647ebfc`. Local edits and current branch tips are ignored.
+
+```sh
+set -- ../rattle-tensor ../rattle-linear-algebra ../rattle-compression ../rattle-sparse-matrices
+python3 -B examples/sensors/test_pinned.py
+python3 -B examples/sensors/pinned.py --check "$@"
+```
+
+The check resolves the crates and prints the pins and image digest to stderr
+without fetching libraries or starting Docker or Bazel. With that image
+cached, run the archived example on a Linux x86-64 Docker target with AVX2.
+
+```sh
+unset RATTLE_SOURCE
+python3 -B examples/sensors/pinned.py "$@" >docker-alerts.txt
+```
+
+The probe checks the container CPU flags. A translated x86-64 guest exposing
+only ARM features produces a warning and proceeds with AVX2 unverified.
+A machine without x86-64 support or translation can still run `--check`.
+
+For the second run, use native x86-64 Linux with AVX2 and follow the
+[source compiler setup](../../docs/install.md#use-a-compiler-that-you-built).
+Keep tracked upstream files clean, put `bazel` on PATH and cache its dependencies
+before an offline build. The script checks the upstream revision and records
+the compiler hash on stderr. Bootstrap provenance still needs independent
+verification.
+
+```sh
+RATTLE_SOURCE=/path/to/upstream python3 -B examples/sensors/pinned.py "$@" >source-alerts.txt
+cmp docker-alerts.txt source-alerts.txt
+```
+
+Both builds use `--unproved`. Each replay checks the counts and every score,
+sample index and budget against an integer reference before printing output.
