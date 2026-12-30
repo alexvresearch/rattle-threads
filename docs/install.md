@@ -36,7 +36,17 @@ git -C rattle checkout 3237c1496bb7566637d2bacf51c67d8c984d4e56
 export RATTLE_SOURCE=$PWD/rattle
 ```
 
-This library has only been tested with the container image so far.
+To compare the [pinned sensor example](../examples/sensors/README.md#replay-the-pinned-consumer)
+with the container build, save the executable's digest immediately after a
+successful bootstrap. Keep the file with your bootstrap log.
+
+```sh
+sha256sum "$RATTLE_SOURCE/rattle/build/rattle" > rattle-bootstrap.sha256
+```
+
+The replay can detect a changed compiler using this digest. A digest alone
+cannot establish how the compiler was built. The sensor example has only
+been tested with the container image so far.
 
 From this repository, run a program and check the proofs.
 

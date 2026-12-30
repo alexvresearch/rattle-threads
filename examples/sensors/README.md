@@ -64,30 +64,45 @@ python3 -B examples/sensors/test_pinned.py
 python3 -B examples/sensors/pinned.py --check "$@"
 ```
 
-The check resolves the crates and prints the pins and image digest to stderr
-without fetching libraries or starting Docker or Bazel. With that image
-cached, run the archived example on a Linux x86-64 Docker target with AVX2.
+The check verifies Tensor's Linear Algebra revision, compiler image, crate
+files and dependency order. It prints the five revisions, image digest and
+archived build flags to stderr without fetching libraries or starting Docker
+or Bazel. With that image cached, run the example on a Linux x86-64 Docker
+target with AVX2.
 
 ```sh
 unset RATTLE_SOURCE
-python3 -B examples/sensors/pinned.py "$@" >docker-alerts.txt
+python3 -B examples/sensors/pinned.py "$@" >docker-alerts.txt 2>docker-build.log
 ```
 
-The probe checks the container CPU flags. A translated x86-64 guest exposing
-only ARM features produces a warning and proceeds with AVX2 unverified.
-A machine without x86-64 support or translation can still run `--check`.
+The probe records the Docker engine architecture and checks every visible
+CPU in the Linux x86-64 guest. Only Docker can proceed with a warning when
+a translated guest exposes ARM `asimd` features instead of x86 flags.
+Even if a guest reports AVX2, record the physical host architecture
+separately. Translation can expose those flags too.
 
 For the second run, use native x86-64 Linux with AVX2 and follow the
 [source compiler setup](../../docs/install.md#use-a-compiler-that-you-built).
-Keep tracked upstream files clean, put `bazel` on PATH and cache its dependencies
-before an offline build. The script checks the upstream revision and records
-the compiler hash on stderr. Bootstrap provenance still needs independent
-verification.
+Use the SHA-256 saved at bootstrap. Keep tracked upstream files clean,
+put `bazel` on PATH and cache its dependencies before an offline build.
+If you switch hosts, copy the Docker results and set the four paths again.
 
 ```sh
-RATTLE_SOURCE=/path/to/upstream python3 -B examples/sensors/pinned.py "$@" >source-alerts.txt
+export RATTLE_SOURCE=/path/to/upstream
+digest=$(cut -d ' ' -f 1 /path/to/rattle-bootstrap.sha256)
+python3 -B examples/sensors/pinned.py --check --compiler-sha256 "$digest" "$@"
+python3 -B examples/sensors/pinned.py --compiler-sha256 "$digest" "$@" >source-alerts.txt 2>source-build.log
 cmp docker-alerts.txt source-alerts.txt
 ```
 
+With `--compiler-sha256`, the offline check also verifies the upstream Git
+revision, location and tracked files, the x86-64 ELF header and the executable
+digest. The run repeats those checks and requires AVX2 on every visible CPU.
+Without the option, a source run records the digest without comparing it.
+
 Both builds use `--unproved`. Each replay checks the counts and every score,
 sample index and budget against an integer reference before printing output.
+Keep both logs with the output files. Each successful run records the flags,
+compiler digest, target and SHA-256 of all 223 output lines. The expected
+output SHA-256 is
+`cbf73a32668ea8ce6c83f9d83215f575f501353fa144298d908e4661b2dab3a2`.
