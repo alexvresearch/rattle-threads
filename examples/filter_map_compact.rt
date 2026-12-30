@@ -1,0 +1,23 @@
+use threads::Pool;
+
+// A bank of 32 sensors produces one reading per sensor per tick.
+// Report high readings in acquisition order, including repeated IDs.
+fn main() {
+    let pool = Pool::new(4);
+    let mut samples = Vec::new();
+    for tick in 0usize..8192 {
+        for sensor in 0usize..32 {
+            let temperature = (tick + sensor) % 100;
+            samples.push((tick, sensor, temperature));
+        }
+    }
+    let alerts = pool.filter_map_compact(&samples, |sample: &(usize, usize, usize)| {
+        let (tick, sensor, temperature) = *sample;
+        if temperature >= 98 { Some((tick, sensor)) } else { None }
+    });
+    assert_eq!(alerts.len(), 5233);
+    assert_eq!(alerts[0], (67, 31));
+    assert_eq!(alerts[1], (68, 30));
+    assert_eq!(alerts[2], (68, 31));
+    println!("{} alerts in acquisition order", alerts.len());
+}

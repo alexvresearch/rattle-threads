@@ -38,7 +38,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 56 `pub fn` definitions across the four library crates have proved postconditions.
+All 57 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -55,6 +55,7 @@ integer overflow and panics.
 | Search | [`First`](specs/Lib.antt) relates the answer to every preceding predicate result and the decisive result, or all results when no such item exists. The ordered pass fills any missing prefix votes, so the proof works even for arbitrary cutoff reads. The comparison and minimum laws cover the cutoff arithmetic. Atomic visibility, scheduling and termination remain outside the proof. [Runtime tests](tests/search.rt) count calls per index and check skipping within a window. |
 | `filter_owned` | The mask pairs each item with its predicate result. The output contains the true entries in order, with exactly the counted length, bounded by the input length. Counting and compaction terminate. [Tests](tests/filter_owned.rt) check calls and drops. |
 | `filter_map` | Each input has a corresponding optional result satisfying the callback contract. The count used to request output storage equals the length of the ordered sequence of `Some` values and is bounded by the number of decisions. The result is exactly that sequence. Counting and compaction terminate. [Tests](tests/filter_map.rt) count calls and drops. |
+| `filter_map_compact` | The ordered decision sequence pairs one optional result with each input. The output contains exactly the retained values and its length cannot exceed the input length. [Tests](tests/filter_map_compact.rt) count calls and drops per index. Scheduler progress remains conditional. |
 | `compact` | [The proof](proofs/Compact.antt) joins partition results in order, bounds the exact match count by the input length and checks all slots before conversion. The private loops terminate. The scheduled call depends on worker progress. [Tests](tests/compact.rt) check ordering, calls and drops with move-only values. |
 | `zip_map` | Each output belongs to the pair at its index. A mismatch reports both lengths and requires no accepted callback inputs. |
 | `map_reduce` | The result combines all the mapped items in their order, in groups of neighbors |
@@ -107,18 +108,18 @@ about when another thread runs.
 
 ### How the declarations are counted
 
-The four library source trees contain 120 function declarations. Tests and examples are separate.
+The four library source trees contain 121 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 56 | Explicit result or state postconditions |
+| Public definitions | 57 | Explicit result or state postconditions |
 | Private helpers with result or state contracts | 57 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 
-In total, 115 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 116 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other five are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

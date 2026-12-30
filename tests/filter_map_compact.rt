@@ -1,0 +1,66 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Alert<'a>(usize, usize, &'a AtomicUsize);
+
+impl<'a> Drop for Alert<'a> {
+    fn drop(&mut self) {
+        self.2.fetch_add(1, Relaxed);
+    }
+}
+
+fn check(pool: &Pool, len: usize, mode: usize) {
+    // Repeated sensor IDs make ordering observable even among equal keys.
+    let mut readings = Vec::new();
+    let mut expected = Vec::new();
+    let mut calls = Vec::new();
+    let mut drops = Vec::new();
+    for i in 0..len {
+        let selected = match mode {
+            0 => false,
+            1 => true,
+            2 => i % 37 == 0,
+            _ => i < 3 || (i >= 509 && i < 700) || i == 2047 || i >= 4089,
+        };
+        readings.push((i, i % 7, selected));
+        if selected {
+            expected.push((i, i % 7));
+        }
+        calls.push(AtomicUsize::new(0));
+        drops.push(AtomicUsize::new(0));
+    }
+
+    let baseline = pool.filter_map(&readings, |row: &(usize, usize, bool)| {
+        if row.2 { Some((row.0, row.1)) } else { None }
+    });
+    assert_eq!(baseline, expected);
+    {
+        let alerts = pool.filter_map_compact(&readings, |row: &(usize, usize, bool)| {
+            calls[row.0].fetch_add(1, Relaxed);
+            if row.2 { Some(Alert(row.0, row.1, &drops[row.0])) } else { None }
+        });
+        assert_eq!(alerts.len(), expected.len());
+        for j in 0..alerts.len() {
+            assert_eq!((alerts[j].0, alerts[j].1), expected[j]);
+        }
+        for i in 0..len {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(drops[i].load(Relaxed), 0);
+        }
+    }
+    for i in 0..len {
+        assert_eq!(drops[i].load(Relaxed), if readings[i].2 { 1 } else { 0 });
+    }
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 4, 8] {
+        let pool = Pool::new(budget);
+        for len in [0usize, 1, 2, 31, 32, 33, 1027, 4099] {
+            for mode in 0usize..4 {
+                check(&pool, len, mode);
+            }
+        }
+        println!("budget {budget} eager decisions, order and drops ok");
+    }
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `Pool::filter_map_compact` maps a borrowed slice and collects matches in order with parallel packing for large batches. `filter_map` keeps its serial collection step.
+
 - `Pool::compact` collects stored `Some` values in order with optional parallel processing for large batches. `filter_map` keeps its existing serial collection step.
 
 - `./run test` now also refuses worker starts in a temporary copy and compares the answers with serial execution.

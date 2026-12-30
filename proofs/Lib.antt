@@ -792,6 +792,18 @@ filter-gather-returns g it =
     let exact = ap length same ∙ selected-size it.args.items it.args.votes.now it.requires.equal in
     (same, exact, omega only (exact, it.match_count.ensures.exact, it.match_count.ensures.bound, it.requires.equal))
 
+-- Pairing supplies one ordered decision per input. Compaction consumes
+-- those same decisions, so its length bound transfers to the input slice.
+pub filter-impl-Pool-filter_map_compact-returns : needs.filter-impl-Pool-filter_map_compact-returns-goal
+filter-impl-Pool-filter_map_compact-returns g it =
+    let post : g.T.Value → Option g.U.Value → Type 0 =
+        λ item answer. g.F-Fn.post it.args.f (record { now = item }) answer in
+    let paired = it.map.ensures.value in
+    let count = search-size post it.args.items.now [] it.map.result paired
+        ∙ ap length (append-nil it.args.items.now) in
+    let collected = it.compact.ensures.value in
+    (it.map.result, paired, omega only count, collected.0, collected.1, omega only (count, collected.2))
+
 pub filter-impl-Pool-filter_owned-gather-requires-clause-equal :
     needs.filter-impl-Pool-filter_owned-gather-requires-clause-equal-goal
 filter-impl-Pool-filter_owned-gather-requires-clause-equal g it =

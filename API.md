@@ -44,6 +44,7 @@ shows how to validate an offset and count before changing any rows.
 | `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
 | `filter_owned(items, keep)` (main, unreleased) | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
 | `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
+| `filter_map_compact(&items, f)` (main, unreleased) | Maps each item to one optional result and collects the `Some` values in input order. Workers can pack matches in parallel. Empty input and no matches both give an empty vector. |
 | `compact(decisions)` (main, unreleased) | Consumes a `Vec<Option<U>>`. Moves the values inside `Some` into a vector in input order. Empty and all-`None` inputs both give an empty vector. |
 | `map_owned(items, f)` | Moves each item into its call. Returns the results in input order. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
@@ -82,10 +83,19 @@ The input remains borrowed. As with `map`, the proof establishes the result
 on return under the callback and drop preconditions. It does not establish
 termination or track callback side effects.
 
-For a large batch of decisions, [`pool.compact(decisions)`](examples/compact.rt)
-can split collection across workers. To produce the decisions and collect
-them in one expression, use `pool.compact(pool.map(&items, f))`. This
-evaluates `f` once per input. Values must implement `Send` and `Drop`.
+For a large input, [`pool.filter_map_compact(&items, f)`](examples/filter_map_compact.rt)
+combines `map` and `compact`. If you already have a vector of decisions,
+use [`pool.compact(decisions)`](examples/compact.rt) directly. Values
+must implement `Send` and `Drop`.
+
+For *n* inputs, `filter_map_compact` stores *n* decisions before collection.
+The proof pairs each input with a decision satisfying the callback contract.
+If *k* decisions are `Some`, the result contains exactly those *k* values
+in order, with *k* at most *n*. The final vector requests *k* slots.
+On the parallel path, temporary partition vectors also request *k* value
+slots in total. These counts exclude scheduler storage and allocator
+overhead. [Tests](tests/filter_map_compact.rt) count callback invocations
+and drops. Callback side effects lie outside the result proof.
 
 Workers count and pack the matches in each partition. The caller sums the
 counts and requests one slot per match. Workers move the packed values
