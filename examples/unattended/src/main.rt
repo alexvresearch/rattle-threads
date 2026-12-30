@@ -1,0 +1,20 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+use unattended::run_all;
+
+fn main() {
+    for budget in [1usize, 4] {
+        let pool = Pool::new(budget);
+        let marks: Vec<_> = (0usize..40).map(|_| AtomicUsize::new(0)).collect();
+        let mut jobs = Vec::new();
+        for i in 0usize..40 {
+            let mark = &marks[i];
+            jobs.push(move || mark.fetch_add(i + 1, Relaxed));
+        }
+        assert_eq!(run_all(&pool, jobs), 40);
+        for i in 0usize..40 {
+            assert_eq!(marks[i].load(Relaxed), i + 1);
+        }
+    }
+    println!("40 unattended jobs ran once each");
+}

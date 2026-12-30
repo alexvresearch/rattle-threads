@@ -2,7 +2,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.given {𝓁} as goal
 use Rattle.threads_crew.specs as specs
-from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.std.contracts use
+    sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
 from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
@@ -37,4 +39,18 @@ abbrev pub wake : goal.wake-given {0}
 wake = record {
   loop-sent-measure = λ now. now.args.count - now.sent;
   loop-sent = λ now. record { bound : now.sent ≤ now.args.count; };
+}
+
+-- If the jobs that are left are done, all of them are.
+abbrev pub scope-impl-Jobs-s-a-env-Answer-F-T-finish :
+    ⦃read : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    → ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄
+    → (g : _) → goal.scope-impl-Jobs-s-a-env-Answer-F-T-finish-given {_} g
+scope-impl-Jobs-s-a-env-Answer-F-T-finish g = record {
+  loop-helper = λ _. Unit {0};
+  loop-job = λ now. record {
+    done : specs.Every (λ it. (answer : _) × g.F-FnOnce.post it.job.1 tt answer) now.job-iterator
+      → specs.Every (λ it. (answer : _) × g.F-FnOnce.post it.job.1 tt answer) now.args.self.accepted;
+    count : now.done + length now.job-iterator ≡ length now.args.self.accepted;
+  };
 }

@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.unattended.crate.given {𝓁} as goal
+from Rattle.threads_crew.specs use Every
+from std.List use map, ◌++◌
+from std.Path use ◌≡◌
+
+-- The jobs that were started, and then those that are left, are the whole list.
+abbrev pub run_all-closure-1-FnOnce-call_once :
+    (g : _) → goal.run_all-closure-1-FnOnce-call_once-given {_} g
+run_all-closure-1-FnOnce-call_once g = record {
+  loop-job = λ now. record {
+    whole : map (λ it. it.job.1) now.group.accepted ++ now.job-iterator ≡ now.args.self.jobs;
+    ready : Every (λ job. g.F-FnOnce.pre job tt) now.job-iterator;
+  };
+}

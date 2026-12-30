@@ -1,0 +1,56 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.unattended.crate.needs {𝓁} as needs
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+from Prim.Native.Nat use suc
+from Rattle.threads_crew.specs use Every
+from Rattle.threads_crew.types use scope-Answer
+from native.List use length
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+
+-- What holds of each handle's job holds of each job.
+through : {A B : Type 0} (f : A → B) (P : B → Type 0) (items : List A)
+    → Every (λ it. P (f it)) items → Every P (map f items)
+through f P [] all = all
+through f P (item ∷ rest) (here, later) = (here, through f P rest later)
+
+same_length : {A B : Type 0} (f : A → B) (items : List A) → length items ≡ length (map f items)
+same_length f [] = refl
+same_length f (item ∷ rest) = ap suc (same_length f rest)
+
+-- A started job moves from the front of those that are left to the end of those that were started.
+moved : {A B : Type 0} (f : A → B) (started : List A) (one : A) (left : List B)
+    → map f (started ++ one ∷ []) ++ left ≡ map f started ++ f one ∷ left
+moved f [] one left = refl
+moved f (first ∷ started) one left = ap (λ more. f first ∷ more) (moved f started one left)
+
+pub run_all-closure-1-FnOnce-call_once-loop-job-preserved :
+    needs.run_all-closure-1-FnOnce-call_once-loop-job-preserved-goal
+run_all-closure-1-FnOnce-call_once-loop-job-preserved g it =
+    let job : scope-Answer g.F.Value g.T.Value → g.F.Value = λ handle. handle.job.1 in
+    let started = it.loop-job.group.accepted in
+    let one = it.spawn-handle.result in
+    let left = it.borrow-next.new in
+    let first : it.loop-job.job-iterator ≡ it.in-Some.field-0 ∷ left = grind default_tactic in
+    let ready = subst (Every (λ work. g.F-FnOnce.pre work tt)) first it.loop-job.invariant.ready in
+    record {
+      whole = ap (λ now. map job now ++ left) it.spawn-handle.ensures.accepted
+        ∙ moved job started one left
+        ∙ ap (λ now. map job started ++ now ∷ left) it.spawn-handle.ensures.job
+        ∙ ap (λ now. map job started ++ now) (sym first)
+        ∙ it.loop-job.invariant.whole;
+      ready = ready.1;
+    }
+
+pub run_all-closure-1-FnOnce-call_once-returns : needs.run_all-closure-1-FnOnce-call_once-returns-goal
+run_all-closure-1-FnOnce-call_once-returns g it =
+    let job : scope-Answer g.F.Value g.T.Value → g.F.Value = λ handle. handle.job.1 in
+    let accepted = it.loop-job.group.accepted in
+    let none : it.loop-job.job-iterator ≡ [] = grind default_tactic in
+    let whole : map job accepted ≡ it.args.self.jobs =
+      sym (append-nil _) ∙ ap (λ now. map job accepted ++ now) (sym none) ∙ it.loop-job.invariant.whole in
+    record { lower = record {
+      done = subst (Every _) whole (through job _ accepted it.finish.ensures.done);
+      count = it.finish.ensures.count ∙ same_length job accepted ∙ ap length whole;
+    } }

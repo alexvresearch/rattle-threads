@@ -17,7 +17,7 @@ ghost { from std.Path use ◌≡◌ };
 
 mod scope;
 
-pub use scope::{Answer, Handle, Scope, scope};
+pub use scope::{Answer, Handle, Jobs, Scope, scope};
 
 use std::hint;
 use std::mem;

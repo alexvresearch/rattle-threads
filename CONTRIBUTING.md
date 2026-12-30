@@ -39,7 +39,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 65 `pub fn` definitions across the four library crates have proved postconditions.
+All 69 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -121,7 +121,35 @@ does not count all successful claims or publications across threads.
 
 [Concurrent tests](tests/claim_drain.rt) mix abandoned handles, competing joins
 and collection after scope exit. Execution and drop counts are runtime checks.
-The proof does not establish that every deferred job reached a claim attempt.
+Dropping a deferred job proves nothing about it, so a scope alone
+does not account for the jobs whose handles were dropped.
+
+### Jobs that nobody joins
+
+A [group](crew/src/scope.rt) made by `scope.jobs()` keeps its own copy of each
+handle. `finish` runs what the scope still has on offer and then waits for every
+job in that list. Its contract says that for each accepted job there is an answer
+which meets that closure's postcondition, whether its handle was joined, kept or
+dropped. It returns the number of jobs.
+
+This rests on a flag that the runner sets under the lock, in the same step that
+publishes the answer. The record of a job can hold the flag only together with
+that publication, and it stays set after a handle has taken the answer.
+`handle.is_finished()` reads it, so `true` carries the same evidence.
+
+The [unattended example](examples/unattended/src/lib.rt) is a separate proved
+crate. It takes any list of closures, drops every handle and still gives the
+postcondition of every job. It knows nothing else about the closures, so that
+result can only come from running them.
+
+What this leaves out:
+
+- It covers the jobs of a group, which share a closure type. The type of a job
+  can't be hidden in a list without losing its contract. Use one group for each type.
+- A group that is dropped before `finish` gives no account. The scope still waits.
+- Contracts don't count calls. That each closure runs once follows from moving it
+  out of its slot, and the [tests](tests/jobs.rt) count calls and drops.
+- `finish` returns once the jobs have. It is not proved to end.
 
 For `together` with a budget above one, the caller offers exactly one fewer helper
 than the budget, even when the system refuses worker starts. The proof counts entries
@@ -189,19 +217,19 @@ The plain atomic model cannot distinguish the two flags.
 
 ### How the declarations are counted
 
-The four library source trees contain 134 function declarations. Tests and examples are separate.
+The four library source trees contain 140 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 65 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 61 | Explicit result or state postconditions |
+| Public definitions | 69 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 63 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 
-In total, 128 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 134 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other six are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
@@ -241,5 +269,6 @@ Run `./run examples/plans/src/main.rt` for the input checks.
   that are proved to end, but a promise can only be handed to a new thread that borrows nothing.
   The [tests](tests) run calls inside calls, and many callers at once.
 - How many threads help, which one does what, and how fast.
-- That a scope with multiple threads runs a job which nobody joins. The [tests](tests/scope.rt) count them.
+- That a scope with multiple threads runs a job which nobody joins, unless a [group](#jobs-that-nobody-joins)
+  accounts for it. The [tests](tests/scope.rt) count the others.
 - The proofs rely on the toolchain and its standard library, including its threads and locks.

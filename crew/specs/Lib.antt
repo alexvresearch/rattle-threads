@@ -47,3 +47,8 @@ abbrev pub Handoff : {F T : Type 0} → (F → T → Type 0) → F → T
 Handoff post job answer offered claimed published consumed =
     Transfer offered claimed (Some job) × post job answer × Transfer published consumed (Some answer)
       × EmptyAfter claimed × EmptyAfter consumed
+
+-- This holds of each item.
+abbrev pub Every : {A : Type 0} → (A → Type 0) → List A → Type 0
+Every P [] = Unit {0}
+Every P (it ∷ rest) = P it × Every P rest

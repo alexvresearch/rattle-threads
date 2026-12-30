@@ -202,6 +202,10 @@ Except for `each_chunk`, a width of zero means one.
 | `handle.join()` | The job's result. If no thread has begun the job, it runs here. |
 | `handle.try_join()` | `Ok` of the result if it is there, or `Err` with the same handle to poll or join later. |
 | `threads::join_handles(handles)` (main, unreleased) | Consumes a vector of handles of one type. Returns their answers in handle order, or an empty vector for no handles. |
+| `handle.is_finished()` (main, unreleased) | Whether the job has returned, even if its answer was taken since. It never waits. |
+| `scope.jobs()` (main, unreleased) | A group of jobs that share a closure type. |
+| `group.spawn(work)` | Starts a job as `scope.spawn` does, and remembers it. |
+| `group.finish()` | Returns the number of jobs once all of them are done, also those whose handles were dropped. |
 | `handle.join_with(caller)` (main, unreleased) | Runs `caller()` here, then collects the job. Returns `(job_result, caller_result)`. |
 | `together(work)` | Calls `work()` `threads()` times in all, on as many threads as come. |
 
@@ -228,6 +232,16 @@ bound. The closure runs even when the job is ready. If the job is still
 pending afterwards, the caller runs it or waits for the worker that took it.
 Keep the two tasks independent. With a budget of one, `spawn` completes
 before the caller's closure starts.
+
+### Groups of jobs (main, unreleased)
+
+Use a [group](examples/jobs.rt) when you want all of a kind of job done at some
+point inside the scope, and don't want to keep handles. `finish` first runs what
+the scope still has on offer, then waits for each job of the group. A group
+borrows the scope, so finish or drop it before you use the scope again, and use
+one for each closure type. It holds a record of every job until then, even of
+those you joined. Don't call `finish` while a job of the scope waits for
+something that this thread does afterwards.
 
 ### Discovery (main, unreleased)
 

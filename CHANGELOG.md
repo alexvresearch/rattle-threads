@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `scope.jobs()` groups jobs of one closure type. [`finish`](examples/jobs.rt) returns once all of them are done, and its [proof](CONTRIBUTING.md#jobs-that-nobody-joins) covers jobs whose handles were dropped.
+- `handle.is_finished()` says whether a job has returned, without waiting.
+- The closure given to `scope` can now take conditions about its own jobs, so generic code can start jobs in a scope and prove that they don't panic.
 - The [scoped job proof](CONTRIBUTING.md#proof-coverage) carries the claim and publication through a successful poll and preserves both records on a pending poll.
 
 - `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers. A successful start links the new handle to the submitted callback, label and index. The [proof](CONTRIBUTING.md#dedicated-group-shutdown) covers every original handle when shutdown returns or a start returns `Err`.

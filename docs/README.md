@@ -28,6 +28,7 @@
 | Two different things to do | `join` |
 | Several different things, or a number that you only learn as you go | `scope` |
 | A scoped job and independent work to do here | [`handle.join_with`](../examples/join_with.rt) (main, unreleased) |
+| Jobs started in a loop that nobody joins | [`scope.jobs`](../examples/jobs.rt) (main, unreleased) |
 | A list of closures that own their data | `join_all` |
 | Work that must run in full even after an error | `try_map`, `try_map_in_place`, `try_join`, `try_join_all` |
 | A batch that can drop unstarted jobs after an error | [`try_join_all_until_error`](../examples/try_join_all_until_error.rt) (main, unreleased) |
@@ -139,6 +140,9 @@ fn main() {
 Jobs can borrow anything that outlives the scope. A job that you don't join still runs before
 the scope ends. To look for a result without waiting, use `try_join`, which gives the handle
 back if there is none yet.
+
+To wait inside the scope for jobs that you keep no handles of, start them
+through [`scope.jobs()`](../examples/jobs.rt) and call `finish` on it.
 
 Use `join_with` on that handle when you have another task for this thread.
 The [sensor example](../examples/join_with.rt) starts a peak calculation

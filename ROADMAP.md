@@ -28,6 +28,10 @@ identity and exposing the same outcomes through drop remain open.
 items into a new vector on the caller. The output size comes from a count
 of the decisions.
 
+`scope.jobs()` accounts for every job of a [group](examples/jobs.rt),
+including those whose handles were dropped. Jobs outside a group are
+still only counted by tests.
+
 `threads::join_handles` consumes handles of one type and returns answers
 in the supplied order. Handles can outlive the scope that started the jobs.
 

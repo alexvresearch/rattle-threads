@@ -1,0 +1,20 @@
+use std::sync::Mutex;
+use threads::Pool;
+
+/// Checks parcels in and keeps no handles. The total is right once the group has finished.
+fn main() {
+    let parcels = [("tea", 120u32), ("lamp", 900), ("rope", 450), ("salt", 230)];
+    let total = Mutex::new(0u32);
+    let pool = Pool::new(4);
+    pool.scope(|scope| {
+        let mut jobs = scope.jobs();
+        for (name, grams) in parcels {
+            let total = &total;
+            let _ = jobs.spawn(move || {
+                *total.lock() += grams + name.len() as u32;
+            });
+        }
+        let count = jobs.finish();
+        println!("{count} parcels, {} grams with labels", *total.lock());
+    });
+}

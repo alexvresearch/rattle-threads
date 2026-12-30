@@ -1,0 +1,120 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
+use std::thread;
+use threads::Pool;
+
+struct Token<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Token<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+/// Drops a third of the handles at once, joins a third and keeps the rest. All must be done when
+/// `finish` returns, while the scope is still open.
+fn account(pool: &Pool, base: usize, count: usize) {
+    let gate = AtomicBool::new(pool.threads() < 2);
+    let calls: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let inputs: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let outputs: Vec<_> = (0..count).map(|_| AtomicUsize::new(0)).collect();
+    let kept = pool.scope(|scope| {
+        let mut jobs = scope.jobs();
+        let mut joined = Vec::new();
+        let mut kept = Vec::new();
+        for i in 0..count {
+            let input = Token(base + i, &inputs[i]);
+            let (released, call, output) = (&gate, &calls[i], &outputs[i]);
+            let handle = jobs.spawn(move || {
+                while !released.load(Acquire) { thread::yield_now(); }
+                call.fetch_add(1, Relaxed);
+                let reply = Token(input.0, output);
+                drop(input);
+                reply
+            });
+            if pool.threads() > 1 { assert!(!handle.is_finished()); }
+            match i % 3 {
+                0 => drop(handle),
+                1 => joined.push((i, handle)),
+                _ => kept.push((i, handle)),
+            }
+        }
+        gate.store(true, Release);
+        for (i, handle) in joined {
+            assert_eq!(handle.join().0, base + i);
+        }
+        assert_eq!(jobs.finish(), count);
+        for i in 0..count {
+            assert_eq!(calls[i].load(Relaxed), 1);
+            assert_eq!(inputs[i].load(Relaxed), 1);
+        }
+        for (_, handle) in &kept {
+            assert!(handle.is_finished());
+        }
+        kept
+    });
+    for (i, handle) in kept {
+        let Ok(answer) = handle.try_join() else { panic!("pending after finish"); };
+        assert_eq!(answer.0, base + i);
+    }
+    for i in 0..count {
+        assert_eq!(calls[i].load(Relaxed), 1);
+        assert_eq!(outputs[i].load(Relaxed), 1);
+    }
+}
+
+/// Two groups of different types, one after the other, beside a job of neither.
+fn mixed(pool: &Pool) {
+    let names = AtomicUsize::new(0);
+    let sums = AtomicUsize::new(0);
+    let other = AtomicUsize::new(0);
+    pool.scope(|scope| {
+        let _ = scope.spawn(|| { other.fetch_add(1, Relaxed); });
+        let mut lengths = scope.jobs();
+        for name in ["tin", "salt", "rope"] {
+            let names = &names;
+            let _ = lengths.spawn(move || { names.fetch_add(name.len(), Relaxed); });
+        }
+        assert_eq!(lengths.finish(), 3);
+        assert_eq!(names.load(Relaxed), 11);
+        let mut squares = scope.jobs();
+        for i in 1usize..5 {
+            let sums = &sums;
+            let _ = squares.spawn(move || sums.fetch_add(i * i, Relaxed));
+        }
+        assert_eq!(squares.finish(), 4);
+        assert_eq!(sums.load(Relaxed), 30);
+    });
+    assert_eq!(other.load(Relaxed), 1);
+}
+
+/// Without `finish` there is no account, and the scope still waits for the jobs.
+fn unfinished(pool: &Pool) {
+    let calls = AtomicUsize::new(0);
+    pool.scope(|scope| {
+        let mut jobs = scope.jobs();
+        for _ in 0usize..20 {
+            let calls = &calls;
+            let _ = jobs.spawn(move || { calls.fetch_add(1, Relaxed); });
+        }
+        drop(jobs);
+    });
+    assert_eq!(calls.load(Relaxed), 20);
+}
+
+fn main() {
+    for budget in [1usize, 2, 4, 9] {
+        let pool = Pool::new(budget);
+        for count in [0usize, 1, 2, 50] {
+            account(&pool, 0, count);
+        }
+        mixed(&pool);
+        unfinished(&pool);
+        thread::scope(|scope| {
+            for caller in 0usize..4 {
+                let pool = &pool;
+                scope.spawn(move || { account(pool, caller * 100, 24); });
+            }
+        });
+    }
+    println!("every job was done when its group finished");
+}

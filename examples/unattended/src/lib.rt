@@ -1,0 +1,40 @@
+#![targets("x86_64-linux")]
+#![total]
+ghost { from Rattle.threads_crew.specs use Every };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+/// Starts every job and keeps no handle. Once this returns, each of them has returned too, with a
+/// result that its contract allows.
+#[partial]
+#[never_panics]
+pub fn run_all<F, T>(pool: &threads::Pool, jobs: Vec<F>) -> usize
+where
+    F: Drop + FnOnce<0>() -> T + Send,
+    T: Drop + Send,
+    requires accepts { Every (λ job. F-FnOnce.pre job tt) jobs }
+    requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires job_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+    requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures done { Every (λ job. (answer : T) × F-FnOnce.post job tt answer) jobs }
+    ensures count { result ≡ length jobs }
+{
+    pool.scope(
+        move |scope|
+            requires accepts { Every (λ job. F-FnOnce.pre job tt) jobs }
+            requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+            requires job_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+            requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+            ensures done { Every (λ job. (answer : T) × F-FnOnce.post job tt answer) jobs }
+            ensures count { result ≡ length jobs }
+            panics_only_if { ⊥ }
+        {
+            let mut group = scope.jobs();
+            for job in jobs {
+                let handle = group.spawn(job);
+                drop(handle);
+            }
+            group.finish()
+        },
+    )
+}

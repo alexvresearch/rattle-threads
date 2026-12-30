@@ -26,7 +26,7 @@ pub use group::WorkerGroup;
 pub use zip::LengthMismatch;
 pub use batch::join_handles;
 
-pub use threads_crew::{Answer, Handle, Scope};
+pub use threads_crew::{Answer, Handle, Jobs, Scope};
 
 /// A caller-inclusive budget for a group of operations on shared workers.
 #[derive(Drop)]
@@ -105,7 +105,7 @@ impl Pool {
     #[never_panics]
     pub fn scope<'env, F, T>(&self, work: F) -> T
     where
-        F: Drop + FnOnce<0>(&mut Scope<'_, 'env>) -> T,
+        F: Drop + FnOnce(&mut Scope<'_, 'env>) -> T,
         requires accepts { (scope : _) → F-FnOnce.pre work scope }
         requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
         ensures { (scope : _) × F-FnOnce.post work scope result }

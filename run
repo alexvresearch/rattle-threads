@@ -10,6 +10,7 @@ compile() {
     case "$1" in
         examples/labels/src/main.rt) consumer=labels ;;
         examples/plans/src/main.rt) consumer=plans ;;
+        examples/unattended/src/main.rt) consumer=unattended ;;
     esac
     COPYFILE_DISABLE=1 tar -cf - src crew/src pieces/src loops/src "$1" ${consumer:+"examples/$consumer/src/lib.rt"} |
         with_rattle sh -ec '
@@ -47,20 +48,20 @@ case "${1:-example}" in
         ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then
-            prove_from_source //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels //examples/plans:plans
+            prove_from_source //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels //examples/plans:plans //examples/unattended:unattended
             exit
         fi
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs crew pieces loops examples/labels examples/plans |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src specs proofs crew pieces loops examples/labels examples/plans examples/unattended |
             with_rattle sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
                 tar --no-same-owner --warning=no-unknown-keyword -xf -
                 cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
                 exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" \
-                    //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels //examples/plans:plans
+                    //crew:threads_crew //pieces:threads_pieces //loops:threads_loops //:threads //examples/labels:labels //examples/plans:plans //examples/unattended:unattended
             '
         ;;
-    check) ./run test; for file in examples/*.rt examples/labels/src/main.rt examples/plans/src/main.rt; do ./run "$file"; done; exec ./run prove ;;
+    check) ./run test; for file in examples/*.rt examples/labels/src/main.rt examples/plans/src/main.rt examples/unattended/src/main.rt; do ./run "$file"; done; exec ./run prove ;;
     *.rt) compile "$1" ;;
     *) echo 'usage: ./run [example|build-workload|test|test-optimized|prove|check|path/to/file.rt]' >&2; exit 2 ;;
 esac

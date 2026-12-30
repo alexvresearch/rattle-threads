@@ -2,7 +2,9 @@
 
 ghost { from Prim.Native.Nat use ◌<◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Handoff, Transfer };
+ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Every, Handoff, Transfer };
+ghost { from native.List use length };
+ghost { from std.List use [], ◌++◌, ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
 
 use std::cell::{HasKey, Seen};
@@ -20,7 +22,7 @@ use crate::{BOARD, Helper, LOOKS, staff, wake};
 #[partial]
 pub fn scope<'env, F, T>(threads: usize, work: F) -> T
 where
-    F: Drop + FnOnce<0>(&mut Scope<'_, 'env>) -> T,
+    F: Drop + FnOnce(&mut Scope<'_, 'env>) -> T,
     requires accepts { (scope : _) → F-FnOnce.pre work scope }
     requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
     ensures { (scope : _) × F-FnOnce.post work scope result }
@@ -83,6 +85,7 @@ impl<'a, 'env> Scope<'a, 'env> {
             answer.result = Some(run());
             answer.claim = claim;
             answer.published = Seen::of(&answer.result);
+            answer.finished = true;
             return Handle(Arc::new(Job::new(answer, initial, true)));
         }
 
@@ -106,6 +109,67 @@ impl<'a, 'env> Scope<'a, 'env> {
         wake(if sleepy { 1 } else { 0 });
         Handle(job)
     }
+
+    /// A group of jobs that share a closure type, whose `finish` accounts for each of them.
+    pub fn jobs<'s, F, T>(&'s mut self) -> Jobs<'s, 'a, 'env, Answer<F, T>>
+    where
+        F: Drop + FnOnce<0>() -> T,
+        T: Drop,
+        ensures none { result.accepted ≡ [] }
+    {
+        Jobs { scope: self, accepted: Vec::new() }
+    }
+}
+
+/// Jobs of one closure type in a scope. It remembers each one, even if its handle is dropped.
+///
+/// Dropping the group early loses the account and not the jobs, which the scope still waits for.
+#[derive(Drop)]
+#[keyed_by(HasKey)]
+pub struct Jobs<'s, 'a, 'env, A: HasKey + Drop> {
+    scope: &'s mut Scope<'a, 'env>,
+    accepted: Vec<Handle<A>>,
+}
+
+impl<'s, 'a, 'env, F: Drop + FnOnce<0>() -> T, T: Drop> Jobs<'s, 'a, 'env, Answer<F, T>> {
+    /// Starts a job as `Scope::spawn` does, and remembers it.
+    #[partial]
+    pub fn spawn(&mut self, work: F) -> Handle<Answer<F, T>>
+    where
+        F: Send + 'env,
+        T: Send + 'env,
+        requires accepts { F-FnOnce.pre work tt }
+        requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures job { result.job.1 ≡ work }
+        ensures accepted { self.new.accepted ≡ self.old.accepted ++ result ∷ [] }
+    {
+        let handle = self.scope.spawn(work);
+        self.accepted.push(Handle(handle.0.clone()));
+        handle
+    }
+
+    /// Returns once every job of the group is done, and says how many there were. This thread first
+    /// runs what the scope still has on offer. A dropped handle changes nothing.
+    #[partial]
+    pub fn finish(self) -> usize
+        ensures done { Every (λ it. (answer : T) × F-FnOnce.post it.job.1 tt answer) self.accepted }
+        ensures count { result ≡ length self.accepted }
+    {
+        let Jobs { scope, accepted } = self;
+        // Whatever is left after this, a thread has begun.
+        let rest = BOARD.lock().close(scope.id);
+        for helper in rest {
+            drop(helper);
+        }
+        let mut done = 0usize;
+        for job in accepted.iter() {
+            job.0.settle();
+            done += 1;
+        }
+        done
+    }
 }
 
 /// A closure until a thread takes it, and then its result until the handle does.
@@ -119,8 +183,11 @@ pub struct Answer<F: Drop + FnOnce<0>() -> T, T: Drop> {
     /// Kept even after the answer is taken. These snapshots occupy no space.
     claim: Claim<F>,
     published: Seen<Option<T>>,
+    /// Whether the closure has returned. It stays set once a handle has taken the answer.
+    finished: bool,
     ghost waits: { (it : F) → work ≡ Some it → it ≡ job.1 },
     ghost ready: { (it : T) → result ≡ Some it → published.1 ≡ Some it },
+    ghost settled: { finished ≡ true → (it : T) × (published.1 ≡ Some it) },
     ghost source: {
         (it : T) → published.1 ≡ Some it →
         Transfer claim.before.1 claim.after.1 (Some job.1) × F-FnOnce.post job.1 tt it
@@ -196,7 +263,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Answer<F, T> {
     {
         let job = Seen::of(&work);
         let claim = Claim { before: Seen::of(&None), after: Seen::of(&None) };
-        Answer { job, work: Some(work), result: None, claim, published: Seen::of(&None) }
+        Answer { job, work: Some(work), result: None, claim, published: Seen::of(&None), finished: false }
     }
 }
 
@@ -295,6 +362,7 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
                 state.result = Some(answer);
                 state.claim = claim;
                 state.published = Seen::of(&state.result);
+                state.finished = true;
                 Seen::of(&state.result)
             },
         )
@@ -316,6 +384,41 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
             let listener = self.changed.listen();
             if let Some(result) = self.take().0 {
                 return result;
+            }
+            listener.wait();
+        }
+    }
+
+    /// Whether the closure has returned, even if a handle has taken its answer since.
+    #[partial]
+    fn is_finished(&self) -> bool
+        ensures { result ≡ true → (it : T) × F-FnOnce.post self.now.state.first.job.1 tt it }
+    {
+        self.state.with(
+            |state|
+                ensures same { state.new ≡ state.old }
+                ensures done { result ≡ true → (it : T) × F-FnOnce.post state.old.job.1 tt it }
+                panics_only_if { ⊥ }
+            { state.finished },
+        )
+    }
+
+    /// Returns once the closure has. Some thread must have begun it, or this waits for ever.
+    #[partial]
+    fn settle(&self)
+        ensures { (it : T) × F-FnOnce.post self.now.state.first.job.1 tt it }
+    {
+        for _ in 0..LOOKS {
+            if self.is_done.load(Acquire) {
+                break;
+            }
+            hint::spin_loop();
+        }
+        loop {
+            // It listens first, so it can't miss a job that ends after the look.
+            let listener = self.changed.listen();
+            if self.is_finished() {
+                return;
             }
             listener.wait();
         }
@@ -377,6 +480,14 @@ impl<A: HasKey + Drop> Model for Handle<A> {
 }
 
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
+    /// Whether the job has returned. This never waits for it.
+    #[partial]
+    pub fn is_finished(&self) -> bool
+        ensures { result ≡ true → (it : T) × F-FnOnce.post self.now.job.1 tt it }
+    {
+        self.0.is_finished()
+    }
+
     /// The job's result if it is there, or the handle again. This never waits for the job.
     #[partial]
     pub fn try_join(self) -> Result<T, Self>
