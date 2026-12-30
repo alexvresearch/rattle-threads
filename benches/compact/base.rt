@@ -1,0 +1,111 @@
+use threads::Pool;
+use std::time::Instant;
+
+// The first input changes between calls, always by a multiple of 16.
+// The filter therefore retains the same positions in every call.
+// A nonempty result supplies the first input of the next call.
+fn stride(rows: usize) -> u64 {
+    ((rows + 15) / 16 * 16) as u64
+}
+
+fn scalar(pool: &Pool, input: &mut [u64], threshold: u64, control: bool, batch: usize) {
+    input[0] = 0;
+    let step = stride(input.len());
+    let mut results = Vec::with_capacity(batch);
+    let start = Instant::now();
+    for _ in 0..batch {
+        let values = if control {
+            pool.map(input, |i: &u64| *i)
+        } else {
+            pool.filter_map(input, |i: &u64| {
+                if *i % 16 < threshold { Some(*i) } else { None }
+            })
+        };
+        let first = if values.is_empty() { input[0] } else { values[0] };
+        input[0] = first + step;
+        results.push(values);
+    }
+    let ns = start.elapsed().as_nanos();
+
+    assert_eq!(results.len(), batch);
+    assert_eq!(input[0], step * batch as u64);
+    for call in 0..batch {
+        let mut next = 0usize;
+        for i in 0..input.len() {
+            if (i % 16) < threshold as usize {
+                let id = if i == 0 { step * call as u64 } else { i as u64 };
+                assert_eq!(results[call][next], id);
+                next += 1;
+            }
+        }
+        assert_eq!(results[call].len(), next);
+    }
+    if control {
+        println!("map 16 {} {} {}", results[0].len(), input[0], ns);
+    } else {
+        println!("scalar {} {} {} {}", threshold, results[0].len(), input[0], ns);
+    }
+}
+
+fn wide(pool: &Pool, input: &mut [u64], threshold: u64, factor: u64, batch: usize) {
+    input[0] = 0;
+    let step = stride(input.len());
+    let mut results = Vec::with_capacity(batch);
+    let start = Instant::now();
+    for _ in 0..batch {
+        let values = pool.filter_map(input, |i: &u64| {
+            let mut value = *i + 1;
+            for _ in 0..16 {
+                value = value * 48_271 % 2_147_483_647;
+            }
+            if *i % 16 < threshold { Some((*i, value, *i + value, *i * 3)) } else { None }
+        });
+        let first = if values.is_empty() { input[0] } else { values[0].0 };
+        input[0] = first + step;
+        results.push(values);
+    }
+    let ns = start.elapsed().as_nanos();
+
+    assert_eq!(results.len(), batch);
+    assert_eq!(input[0], step * batch as u64);
+    for call in 0..batch {
+        let mut next = 0usize;
+        for i in 0..input.len() {
+            if (i % 16) < threshold as usize {
+                let id = if i == 0 { step * call as u64 } else { i as u64 };
+                let expected = (id + 1) * factor % 2_147_483_647;
+                assert_eq!(results[call][next].0, id);
+                assert_eq!(results[call][next].1, expected);
+                assert_eq!(results[call][next].2, id + expected);
+                assert_eq!(results[call][next].3, id * 3);
+                next += 1;
+            }
+        }
+        assert_eq!(results[call].len(), next);
+    }
+    println!("record {} {} {} {}", threshold, results[0].len(), input[0], ns);
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let workers = args[1].parse::<usize>().unwrap();
+    let rows = args[2].parse::<usize>().unwrap();
+    let repeats = args[3].parse::<usize>().unwrap();
+    let factor = args[4].parse::<u64>().unwrap();
+    let batch = args[5].parse::<usize>().unwrap();
+    let pool = Pool::new(workers);
+    assert_eq!(pool.threads(), workers);
+    let mut input = Vec::with_capacity(rows);
+    for i in 0..rows {
+        input.push(i as u64);
+    }
+    for _ in 0..repeats {
+        scalar(&pool, &mut input, 16, true, batch);
+        for threshold in [0u64, 1, 15, 16] {
+            scalar(&pool, &mut input, threshold, false, batch);
+        }
+        for threshold in [1u64, 15] {
+            wide(&pool, &mut input, threshold, factor, batch);
+        }
+    }
+}

@@ -1,5 +1,7 @@
 # Benchmarks
 
+[When to try parallel compaction instead of `filter_map`](compact/README.md)
+
 [Before and after the latest change to the vibration scan](workload-optimization.md)
 
 See [four-channel vibration monitoring](workload.md) for a full batch comparison with Rust scoped threads.
