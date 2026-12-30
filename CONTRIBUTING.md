@@ -232,7 +232,6 @@ The four library source trees contain 144 function declarations. Tests and examp
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 72 | Explicit result or state postconditions |
-| `Stop::is_set` | 1 | Rules out panic |
 | Private helpers with result or state contracts | 63 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
