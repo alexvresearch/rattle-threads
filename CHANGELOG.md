@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers.
+
 - `Pool::filter_map_compact` maps a borrowed slice and collects matches in order with parallel packing for large batches. `filter_map` keeps its serial collection step.
 
 - `Pool::compact` collects stored `Some` values in order with optional parallel processing for large batches. `filter_map` keeps its existing serial collection step.

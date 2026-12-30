@@ -268,3 +268,12 @@ filter-place g = record {
     done : now.rest.new ≡ map Some now.value-iterator → now.args.output.new ≡ map Some now.args.values;
   };
 }
+
+-- Every join consumes the next handle taken from this group. No worker
+-- can be skipped when the iterator reaches the end.
+abbrev pub group-impl-WorkerGroup-a-env-shutdown : goal.group-impl-WorkerGroup-a-env-shutdown-given {0}
+group-impl-WorkerGroup-a-env-shutdown = record {
+  loop-worker = λ now. record {
+    count : now.joined + length now.worker-iterator ≡ length now.args.self.old.workers;
+  };
+}

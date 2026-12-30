@@ -17,6 +17,11 @@ It runs on x86-64 Linux.
 
 ## On main (unreleased)
 
+[`WorkerGroup`](examples/group.rt) starts dedicated scoped workers with
+logical labels, cooperative shutdown and cleanup on start refusal. Shared
+pool budgets still apply only to the shared workers. OS naming and affinity
+remain outside this API.
+
 `Pool::filter_owned` evaluates a predicate on the pool and moves matching
 items into a new vector on the caller. The output size comes from a count
 of the decisions.

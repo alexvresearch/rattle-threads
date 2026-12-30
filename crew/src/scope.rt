@@ -1,5 +1,6 @@
 //! Jobs that borrow, on threads that wait between calls.
 
+ghost { from Prim.Native.Nat use ◌<◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from Rattle.threads_crew.specs use Delivery, EmptyAfter, Transfer };
 ghost { from std.Path use ◌≡◌ };
@@ -23,6 +24,7 @@ where
     requires accepts { (scope : _) → F-FnOnce.pre work scope }
     requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
     ensures { (scope : _) × F-FnOnce.post work scope result }
+    ensures budget { (scope : _) × F-FnOnce.post work scope result × (scope.old.threads ≡ threads) }
 {
     let id = BOARD.lock().open(Vec::new(), 0);
     thread::scope(
@@ -30,6 +32,7 @@ where
             requires accepts { (scope : _) → F-FnOnce.pre work scope }
             requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
             ensures { (scope : _) × F-FnOnce.post work scope result }
+            ensures budget { (scope : _) × F-FnOnce.post work scope result × (scope.old.threads ≡ threads) }
             panics_only_if { ⊥ }
         {
             let mut scope = Scope { inner, threads, id };
@@ -68,14 +71,19 @@ impl<'a, 'env> Scope<'a, 'env> {
         ensures job { result.job.1 ≡ work }
         ensures offered { Delivery result.work work }
         ensures initial { result.result ≡ None }
+        ensures inline_result { self.old.threads < 2 → (it : _) × F-FnOnce.post work tt it }
         ensures same { (self.new.threads ≡ self.old.threads) × (self.new.id ≡ self.old.id) }
     {
-        let job = Arc::new(Job::of(work));
+        let mut answer = Answer::of(work);
+        let initial = Seen::of(&answer);
         if self.threads < 2 {
-            job.run();
-            return Handle(job);
+            // Nothing else can claim this job before it is shared.
+            let run = take_slot(&mut answer.work).unwrap();
+            answer.result = Some(run());
+            return Handle(Arc::new(Job::new(answer, initial, true)));
         }
 
+        let job = Arc::new(Job::new(answer, initial, false));
         let _ = staff(self.threads - 1);
         let theirs = job.clone();
         let help = self.inner.defer_without_panics(
@@ -128,68 +136,89 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> HasKey for Answer<F, T> {
 #[derive(Drop)]
 #[keyed_by(HasKey)]
 struct Job<A: HasKey + Drop> {
+    initial: Seen<A>,
     state: KeyedMutex<A>,
     is_done: AtomicBool,
     changed: Condvar,
+    ghost same_job: { A-HasKey.key state.first ≡ A-HasKey.key initial.1 },
 }
 
 impl<A: HasKey + Drop> Job<A> {
-    fn new(answer: A) -> Self
-        ensures { result.state.first ≡ answer }
+    fn new(answer: A, initial: Seen<A>, done: bool) -> Self
+        requires { A-HasKey.key answer ≡ A-HasKey.key initial.1 }
+        ensures state { result.state.first ≡ answer }
+        ensures origin { result.initial.1 ≡ initial.1 }
     {
         Job {
+            initial,
             state: KeyedMutex::new(answer),
-            is_done: AtomicBool::new(false),
+            is_done: AtomicBool::new(done),
             changed: Condvar::new(),
         }
     }
 }
 
-impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
+impl<F: Drop + FnOnce<0>() -> T, T: Drop> Answer<F, T> {
     fn of(work: F) -> Self
-        ensures job { result.state.first.job.1 ≡ work }
-        ensures offered { Delivery result.state.first.work work }
-        ensures waiting { (result.state.first.work ≡ Some work) × (result.state.first.result ≡ None) }
+        ensures job { result.job.1 ≡ work }
+        ensures offered { Delivery result.work work }
+        ensures waiting { (result.work ≡ Some work) × (result.result ≡ None) }
     {
         let job = Seen::of(&work);
-        Job::new(Answer { job, work: Some(work), result: None })
+        Answer { job, work: Some(work), result: None }
     }
+}
 
+impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
     /// Does the job, unless a thread has begun it. No lock is held meanwhile.
     #[partial]
-    fn run(&self) -> (Seen<Option<T>>, Seen<Option<F>>)
+    fn run(&self) -> (Seen<Option<T>>, Seen<Answer<F, T>>)
         requires accepts { F-FnOnce.pre self.now.state.first.job.1 tt }
         requires never_panics { (call : _) (it : _) → F-FnOnce.call_once-allows call it tt panic → ⊥ }
         requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
         ensures published { (it : _) → result.0.1 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
-        ensures claimed { (work : _) → result.1.1 ≡ Some work → work ≡ self.now.state.first.job.1 }
-        ensures lost { result.1.1 ≡ None → result.0.1 ≡ None }
-        ensures won { (work : _) → result.1.1 ≡ Some work → result.0.1 ≡ None → ⊥ }
+        ensures identity { result.1.1.job.1 ≡ self.now.state.first.job.1 }
+        ensures earlier { (it : _) → result.1.1.result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+        ensures claimed { (work : _) → result.1.1.work ≡ Some work → work ≡ self.now.state.first.job.1 }
+        ensures lost { result.1.1.work ≡ None → result.0.1 ≡ None }
+        ensures won { (work : _) → result.1.1.work ≡ Some work → result.0.1 ≡ None → ⊥ }
+        ensures completed {
+            (work : _) → result.1.1.work ≡ Some work →
+            (it : _) × (result.0.1 ≡ Some it) × F-FnOnce.post work tt it
+        }
+        ensures source { (it : _) → result.0.1 ≡ Some it → result.1.1.work ≡ Some self.now.state.first.job.1 }
         ensures delivery { (it : _) → result.0.1 ≡ Some it → Delivery result.0.1 it }
     {
-        let attempt = self.begin();
-        let claimed = Seen::of(&attempt);
-        let Some(work) = attempt else { return (Seen::of(&None), claimed); };
+        let (attempt, before) = self.begin();
+        let Some(work) = attempt else { return (Seen::of(&None), before); };
         let published = self.end(work());
         self.is_done.store(true, Release);
         self.changed.notify_all();
-        (published, claimed)
+        (published, before)
     }
 
-    /// The closure, for whoever asks first.
+    /// Observe the job under the lock before taking its closure.
     #[partial]
-    fn begin(&self) -> Option<F>
-        ensures { (work : _) → result ≡ Some work → work ≡ self.now.state.first.job.1 }
+    fn begin(&self) -> (Option<F>, Seen<Answer<F, T>>)
+        ensures job { result.1.1.job.1 ≡ self.now.state.first.job.1 }
+        ensures observed { result.0 ≡ result.1.1.work }
+        ensures its { (work : _) → result.0 ≡ Some work → work ≡ self.now.state.first.job.1 }
+        ensures earlier { (it : _) → result.1.1.result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
     {
         self.state.with(
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
-                ensures claimed { (result ≡ state.old.work) × (state.new.work ≡ None) × (state.new.result ≡ state.old.result) }
+                ensures observed { result.1.1 ≡ state.old }
+                ensures earlier { (it : _) → state.old.result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
+                ensures claimed { (result.0 ≡ state.old.work) × (state.new.work ≡ None) × (state.new.result ≡ state.old.result) }
                 ensures exclusive { EmptyAfter state.new.work }
-                ensures its { (work : _) → result ≡ Some work → work ≡ state.old.job.1 }
+                ensures its { (work : _) → result.0 ≡ Some work → work ≡ state.old.job.1 }
                 panics_only_if { ⊥ }
-            { take_slot(&mut state.work) },
+            {
+                let before = Seen::of(&*state);
+                (take_slot(&mut state.work), before)
+            },
         )
     }
 
@@ -230,26 +259,32 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Job<Answer<F, T>> {
         loop {
             // It listens first, so it can't miss the news of a result that comes after the look.
             let listener = self.changed.listen();
-            if let Some(result) = self.take() {
+            if let Some(result) = self.take().0 {
                 return result;
             }
             listener.wait();
         }
     }
 
-    /// The result, if there is one yet.
+    /// Take the answer and record the job as observed under the lock.
     #[partial]
-    fn take(&self) -> Option<T>
-        ensures { (it : _) → result ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
+    fn take(&self) -> (Option<T>, Seen<Answer<F, T>>)
+        ensures job { result.1.1.job.1 ≡ self.now.state.first.job.1 }
+        ensures observed { result.0 ≡ result.1.1.result }
+        ensures right { (it : _) → result.0 ≡ Some it → F-FnOnce.post self.now.state.first.job.1 tt it }
     {
         self.state.with(
             |state|
                 ensures same { state.new.job.1 ≡ state.old.job.1 }
-                ensures taken { (result ≡ state.old.result) × (state.new.result ≡ None) × (state.new.work ≡ state.old.work) }
+                ensures observed { result.1.1 ≡ state.old }
+                ensures taken { (result.0 ≡ state.old.result) × (state.new.result ≡ None) × (state.new.work ≡ state.old.work) }
                 ensures exclusive { EmptyAfter state.new.result }
-                ensures right { (it : _) → result ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
+                ensures right { (it : _) → result.0 ≡ Some it → F-FnOnce.post state.old.job.1 tt it }
                 panics_only_if { ⊥ }
-            { take_slot(&mut state.result) },
+            {
+                let before = Seen::of(&*state);
+                (take_slot(&mut state.result), before)
+            },
         )
     }
 }
@@ -263,7 +298,7 @@ pub struct Handle<A: HasKey + Drop>(Arc<Job<A>>);
 
 impl<A: HasKey + Drop> Model for Handle<A> {
     ghost Value = { A };
-    ghost Handle = { λ job. job.state.first };
+    ghost Handle = { λ job. job.initial.1 };
 }
 
 impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
@@ -276,8 +311,35 @@ impl<F: Drop + FnOnce<0>() -> T, T: Drop> Handle<Answer<F, T>> {
         ensures still { (handle : _) → result ≡ Err handle → handle.job.1 ≡ self.job.1 }
         ensures unchanged { (handle : _) → result ≡ Err handle → handle ≡ self }
     {
-        match self.0.take() {
-            Some(result) => Ok(result),
+        let poll = self.0.take();
+        match self.finish_poll(poll) {
+            Ok((answer, owner)) => {
+                drop(owner);
+                Ok(answer)
+            }
+            Err(pending) => Err(pending),
+        }
+    }
+
+    /// Decide from this removal, even if the worker publishes after the lock opens.
+    /// Both branches transfer the owner. Only a ready poll releases it here on the caller.
+    fn finish_poll(self, poll: (Option<T>, Seen<Answer<F, T>>)) -> Result<(T, Self), Self>
+        requires job { poll.1.1.job.1 ≡ self.job.1 }
+        requires observed { poll.0 ≡ poll.1.1.result }
+        requires right { (it : _) → poll.0 ≡ Some it → F-FnOnce.post self.job.1 tt it }
+        requires drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires work_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures ready { (it : _) → poll.1.1.result ≡ Some it → result ≡ Ok (it, self) }
+        ensures pending { poll.1.1.result ≡ None → result ≡ Err self }
+        ensures done {
+            (ready : _) → result ≡ Ok ready →
+            (ready.1 ≡ self) × (poll.1.1.result ≡ Some ready.0) × F-FnOnce.post self.job.1 tt ready.0
+        }
+        ensures retained { (handle : _) → result ≡ Err handle → (poll.1.1.result ≡ None) × (handle ≡ self) × (handle.job.1 ≡ poll.1.1.job.1) }
+        panics_only_if { ⊥ }
+    {
+        match poll.0 {
+            Some(result) => Ok((result, self)),
             None => Err(self),
         }
     }

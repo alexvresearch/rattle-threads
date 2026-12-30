@@ -1,0 +1,41 @@
+use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::thread;
+use threads::WorkerGroup;
+
+struct Ticket<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Ticket<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn main() {
+    for limit in [0usize, 2] {
+        let drops = AtomicUsize::new(0);
+        let done = AtomicUsize::new(0);
+        thread::scope(|scope| {
+            let mut group = WorkerGroup::new(scope, if limit == 0 { "zero" } else { "two" }).unwrap();
+            for i in 0..=limit {
+                let ticket = Ticket(&drops);
+                let done = &done;
+                let result = group.start(move |_, index, stop| {
+                    assert_eq!(index, i);
+                    while !stop.load(Acquire) { std::hint::spin_loop(); }
+                    done.fetch_add(1, Relaxed);
+                    drop(ticket);
+                });
+                if i < limit {
+                    assert_eq!(result, Ok(i));
+                } else {
+                    assert_eq!(result, Err(limit));
+                }
+            }
+            assert_eq!(done.load(Relaxed), limit);
+            assert_eq!(drops.load(Relaxed), limit + 1);
+            assert_eq!(group.shutdown(), 0);
+            assert_eq!(group.start(|_, _, _| panic!("restarted")), Err(0));
+        });
+    }
+    println!("refused starts drain earlier workers and drop all captures");
+}

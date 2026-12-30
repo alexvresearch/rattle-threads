@@ -1,0 +1,50 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::Pool;
+
+struct Answer<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Answer<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+fn main() {
+    for requested in [0usize, 1] {
+        let pool = Pool::new(requested);
+        let calls = AtomicUsize::new(0);
+        let drops = AtomicUsize::new(0);
+        let late = pool.scope(|scope| {
+            for i in 0usize..32 {
+                let count = &calls;
+                let dropped = &drops;
+                let job = scope.spawn(move || {
+                    let prior = count.fetch_add(1, Relaxed);
+                    Answer(prior, dropped)
+                });
+                assert_eq!(calls.load(Relaxed), i + 1);
+                assert_eq!(drops.load(Relaxed), i);
+                if i % 2 == 0 {
+                    drop(job);
+                } else {
+                    let Ok(answer) = job.try_join() else { panic!("inline answer missing"); };
+                    assert_eq!(answer.0, i);
+                    drop(answer);
+                }
+                assert_eq!(drops.load(Relaxed), i + 1);
+            }
+            scope.spawn(|| {
+                let prior = calls.fetch_add(1, Relaxed);
+                Answer(prior, &drops)
+            })
+        });
+        assert_eq!(calls.load(Relaxed), 33);
+        assert_eq!(drops.load(Relaxed), 32);
+        let answer = late.join();
+        assert_eq!(answer.0, 32);
+        drop(answer);
+        assert_eq!(drops.load(Relaxed), 33);
+        assert_eq!(calls.load(Relaxed), 33);
+    }
+    println!("inline jobs completed before handle return");
+}

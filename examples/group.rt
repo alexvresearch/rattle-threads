@@ -1,0 +1,26 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::thread;
+use threads::WorkerGroup;
+
+// Give each channel its own thread. Every successful start has a local
+// index, even if the channel finishes before the next one starts.
+fn main() {
+    let samples = [[3usize, 5, 8], [13, 21, 34]];
+    let totals = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    thread::scope(|scope| {
+        let mut group = WorkerGroup::new(scope, "meters").unwrap();
+        for _ in 0..samples.len() {
+            if let Err(joined) = group.start(|name, index, _| {
+                let row = &samples[index];
+                totals[index].store(row[0] + row[1] + row[2], Relaxed);
+                println!("{name} channel {index}");
+            }) {
+                println!("worker unavailable, joined {joined} earlier channels");
+                return;
+            }
+        }
+        assert_eq!(group.shutdown(), samples.len());
+        assert_eq!(totals[0].load(Relaxed), 16);
+        assert_eq!(totals[1].load(Relaxed), 68);
+    });
+}

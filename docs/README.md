@@ -12,6 +12,7 @@
 
 | You have | Use |
 | --- | --- |
+| Dedicated threads that should stop together | [`WorkerGroup`](../examples/group.rt) (main, unreleased) |
 | A threshold to check or the first item that crosses it | [`find_index`, `any`, `all`](../examples/search.rt) (main, unreleased) |
 | An owned vector to filter without cloning | [`filter_owned`](../examples/filter_owned.rt) (main, unreleased) |
 | Parallel collection of matches from a large slice | [`filter_map_compact`](../examples/filter_map_compact.rt) (main, unreleased) |
@@ -76,6 +77,11 @@ show where that lies.
 
 ## Choose a budget
 
+[Dedicated worker groups](../API.md#dedicated-worker-groups-main-unreleased)
+start one thread per successful call to `start`. Count these separately
+from the shared pool. The [meter example](../examples/group.rt) handles
+a refused start without submitting work to another group.
+
 `Pool::new(4)` means the caller and up to three helpers. The helpers belong to the
 whole program. They start when a call first needs them, wait between calls, and serve every
 pool. If two threads call a pool of four at the same time, they share the same three helpers.
@@ -97,7 +103,7 @@ caller can take the remaining work. Keep tasks independent so a caller
 can run them one after another. The [two-caller example](../examples/for_callers.rt)
 checks both batches against their expected prices.
 
-A refused start is no error. Helpers that did start stay and keep serving,
+Shared helpers can fail to start. Those that did start keep serving,
 the caller runs what nobody took, and a later call that wants more helpers
 tries again. So a limit on processes or memory costs speed and changes no
 answer. A [test](../tests/refusal/run.sh) refuses starts in a copy of the

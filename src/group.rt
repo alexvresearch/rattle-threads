@@ -1,0 +1,137 @@
+// Dedicated workers have no queue. A successful start adds one owned
+// handle to this group. Only this group takes those handles for joining.
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Sequences.Search use HasAny };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from native.Bool use eqb };
+ghost { from native.List use length };
+ghost { from std.Bool use false, true };
+ghost { from std.List use [], ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Release};
+use std::thread::{Builder, Scope, ScopedJoinHandle};
+
+/// A named set of dedicated threads inside one standard thread scope.
+/// Shutdown and drop both request a cooperative stop and join the group.
+pub struct WorkerGroup<'a, 'env> {
+    scope: &'a Scope<'env>,
+    name: &'env str,
+    stop: Arc<AtomicBool>,
+    workers: Vec<ScopedJoinHandle<'env, ()>>,
+    closed: bool,
+}
+
+impl<'a, 'env> WorkerGroup<'a, 'env> {
+    /// Accept a logical group label of 1 to 63 UTF-8 bytes without NUL.
+    /// No thread is started until start is called.
+    #[never_panics]
+    pub fn new(scope: &'a Scope<'env>, name: &'env str) -> Option<Self>
+        ensures valid {
+            (group : _) → result ≡ Some group →
+            (0 < length name.now) × (length name.now ≤ 63)
+            × (HasAny (λ byte. eqb byte 0) name.now → ⊥)
+        }
+        ensures rejected {
+            result ≡ None → 0 < length name.now → length name.now ≤ 63 →
+            HasAny (λ byte. eqb byte 0) name.now
+        }
+        ensures initial {
+            (group : _) → result ≡ Some group →
+            (group.name ≡ name) × (group.workers ≡ []) × (group.closed ≡ false)
+        }
+    {
+        if name.len() == 0 || name.len() > 63 || name.as_bytes().contains(&0u8) {
+            return None;
+        }
+        Some(WorkerGroup {
+            scope,
+            name,
+            stop: Arc::new(AtomicBool::new(false)),
+            workers: Vec::new(),
+            closed: false,
+        })
+    }
+
+    /// Start one dedicated worker with this group's label, its zero-based
+    /// index and the group's stop flag. On refusal, close the group and
+    /// return the number of earlier workers joined. A closed group stays closed.
+    #[partial]
+    #[never_panics]
+    pub fn start<F>(&mut self, work: F) -> Result<usize, usize>
+    where
+        F: Drop + FnOnce<0>(&'env str, usize, &AtomicBool) + Send + 'env,
+        requires accepts {
+            (signal : _) → F-FnOnce.pre work (self.old.name, length self.old.workers, signal)
+        }
+        requires safe {
+            (call : _) (it : _) (args : _) → F-FnOnce.call_once-allows call it args panic → ⊥
+        }
+        requires drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+        ensures label { self.new.name ≡ self.old.name }
+        ensures started {
+            (index : _) → result ≡ Ok index →
+            (self.old.closed ≡ false) × (self.new.closed ≡ false)
+            × (index ≡ length self.old.workers)
+            × ((handle : _) × (self.new.workers ≡ self.old.workers ++ [ handle ]))
+        }
+        ensures refused {
+            (count : _) → result ≡ Err count →
+            (count ≡ length self.old.workers) × (self.new.workers ≡ []) × (self.new.closed ≡ true)
+        }
+    {
+        if self.closed {
+            return Err(self.shutdown());
+        }
+        let name = self.name;
+        let index = self.workers.len();
+        let stop = self.stop.clone();
+        let callback = move ||
+            requires accepts { (signal : _) → F-FnOnce.pre work (name, index, signal) }
+            requires safe {
+                (call : _) (it : _) (args : _) → F-FnOnce.call_once-allows call it args panic → ⊥
+            }
+            ensures { (signal : _) × F-FnOnce.post work (name, index, signal) tt }
+            panics_only_if { ⊥ }
+        {
+            work(name, index, &stop);
+        };
+        let started = Builder::new().spawn_scoped(self.scope, callback);
+        match started {
+            Ok(handle) => {
+                self.workers.push(handle);
+                Ok(index)
+            }
+            Err(_) => Err(self.shutdown()),
+        }
+    }
+
+    /// Signal this group, wait for every worker callback, and return the
+    /// number joined. A second call returns zero.
+    #[partial]
+    #[never_panics]
+    pub fn shutdown(&mut self) -> usize
+        ensures count { result ≡ length self.old.workers }
+        ensures drained { (self.new.workers ≡ []) × (self.new.closed ≡ true) }
+        ensures label { self.new.name ≡ self.old.name }
+    {
+        self.closed = true;
+        self.stop.store(true, Release);
+        let mut joined = 0usize;
+        for worker in std::mem::take(&mut self.workers) {
+            worker.join();
+            joined += 1;
+        }
+        joined
+    }
+}
+
+impl<'a, 'env> Drop for WorkerGroup<'a, 'env> {
+    #[partial]
+    fn drop(&mut self)
+        panics_only_if { ⊥ }
+    {
+        self.shutdown();
+    }
+}

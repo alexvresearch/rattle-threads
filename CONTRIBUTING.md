@@ -38,7 +38,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 57 `pub fn` definitions across the four library crates have proved postconditions.
+All 60 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -73,10 +73,21 @@ contention. Those counts are runtime checks.
 
 On a pending `try_join`, the returned handle has the same model as the
 one consumed. This model is the original answer record at job creation.
-A worker can still change the live slot. The two results of `join_with`
+The poll decision uses a separate snapshot taken under the lock. An empty
+slot returns the handle. A full slot transfers exactly its value, including
+a [completed job returning `None`](tests/scope.rt). The worker can publish
+after the snapshot, so a pending return says nothing about the live slot
+by the time the caller checks again. The two results of `join_with`
 satisfy the postconditions of the spawned job and caller closure respectively.
 [Runtime tests](tests/join_with.rt) check repeated pending polls, ready
 answers, nested joins and call and drop counts.
+
+The scope contract identifies the budget passed to its callback. With a budget of
+one, `spawn` runs the closure before sharing the job and establishes its result
+postcondition before returning the handle. This also covers jobs whose handles
+are immediately dropped. The handle keeps the original answer record as its model
+and the mutex starts with the completed answer under the same job key.
+[Inline tests](tests/inline_scope.rt) count calls and drops at each return.
 
 Inside a locked job, claiming the closure clears its slot and leaves the answer alone.
 Publishing an answer preserves the work slot. Taking an answer clears its slot and leaves the
@@ -89,9 +100,17 @@ Every one returns `None` and the slot stays empty. Publishing an answer starts a
 sequence for the answer slot. The first removal in a nonempty sequence gets exactly
 the value in the initial work slot or in the snapshot taken at publication. The initial
 work slot belongs to the handle model, even when a worker has already claimed the job.
-The runner records its own claim and publication as contract snapshots. On normal
-return a successful claim has a published answer and a lost claim has none from that
-runner. This does not count publications across runners or prove worker progress.
+The runner snapshots the job under the lock before removing its closure. If work
+is present, normal return supplies the published answer and the postcondition
+of that exact closure. Conversely, each publication by this runner requires that
+the snapshot held the original job. An answer already present in the snapshot
+also satisfies that job's postcondition. If both slots are empty, another runner
+may be working or a caller may have taken the answer. The snapshot cannot
+distinguish these cases.
+
+[Concurrent tests](tests/claim_drain.rt) mix abandoned handles, competing joins
+and collection after scope exit. Execution and drop counts are runtime checks.
+The proof does not establish that every deferred job reached a claim attempt.
 
 For `together` with a budget above one, the caller offers exactly one fewer helper
 than the budget, even when the system refuses worker starts. The proof counts entries
@@ -106,21 +125,33 @@ at success from the count before a failed reservation. The spin checks its last 
 against the requested count, and `wake` counts notifications sent. These counts say nothing
 about when another thread runs.
 
+A [dedicated group](src/group.rt) keeps its own scoped handles. A successful
+start preserves the full previous handle sequence and appends one handle.
+The callback receives the label and the corresponding index. A refusal or
+shutdown leaves no handles, closes the group and reports the previous
+handle count. The shutdown loop joins one handle before each increment.
+[Group tests](tests/group.rt) check separate stop flags for equal labels
+and callback completion before drop returns. [Refusal tests](tests/group_refusal/run.sh)
+substitute the builder failure in a temporary source copy after zero or
+two real starts. The plain atomic model does not track signal identity or
+callback effects. Those observations are runtime checks.
+
 ### How the declarations are counted
 
-The four library source trees contain 121 function declarations. Tests and examples are separate.
+The four library source trees contain 126 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 57 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 57 | Explicit result or state postconditions |
+| Public definitions | 60 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 58 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
-| Explicit `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
+| Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
+| `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 
-In total, 116 declarations have an explicit `ensures` clause. This includes the trait declaration
-and the nonreturning worker. The other five are trait implementations. The destructor guarantees
+In total, 120 declarations have an explicit `ensures` clause. This includes the trait declaration
+and the nonreturning worker. The other six are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
 Planning the work, the board operations under the lock, and the bounded spins before sleep
@@ -149,13 +180,15 @@ Run `./run examples/plans/src/main.rt` for the input checks.
 
 ### What is not proved
 
-- **That shared jobs return.** Shared jobs go through the standard library's
+- **That shared jobs return.** Shared jobs use the standard library's
   `thread::scope` and `Deferred`, because your callbacks may borrow. Both are marked `#[partial]`,
   which means that they promise nothing about ending. The same limit applies to
-  `KeyedMutex::with` when a job claims work or transfers an answer. The standard library
+  `KeyedMutex::with` when a job claims work or transfers an answer. Dedicated
+  groups use the partial scoped start and join operations. A callback
+  that does not return can block shutdown or drop. The standard library
   has [locks with levels and promises](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/library/std/src/sync/promise.rt)
   that are proved to end, but a promise can only be handed to a new thread that borrows nothing.
   The [tests](tests) run calls inside calls, and many callers at once.
 - How many threads help, which one does what, and how fast.
-- That a scope runs a job which nobody joins. The [tests](tests/scope.rt) count them.
+- That a scope with multiple threads runs a job which nobody joins. The [tests](tests/scope.rt) count them.
 - The proofs rely on the toolchain and its standard library, including its threads and locks.

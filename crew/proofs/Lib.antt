@@ -146,13 +146,13 @@ delivery slot value full =
         let tail = empty-attempts steps.0 steps.1.1 later final steps.2 in
         (steps.1.0 ∙ full, tail.0, tail.1))
 
+pub scope-impl-Answer-F-T-of-returns-clause-offered :
+    needs.scope-impl-Answer-F-T-of-returns-clause-offered-goal
+scope-impl-Answer-F-T-of-returns-clause-offered g it =
+    delivery _ it.args.work (grind default_tactic)
+
 mod _ ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
     ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ where
-
-  pub scope-impl-Job-Answer-F-T-of-returns-clause-offered :
-      needs.scope-impl-Job-Answer-F-T-of-returns-clause-offered-goal
-  scope-impl-Job-Answer-F-T-of-returns-clause-offered g it =
-      delivery _ it.args.work (grind default_tactic)
 
   pub scope-impl-Job-Answer-F-T-end-returns-clause-delivery :
       needs.scope-impl-Job-Answer-F-T-end-returns-clause-delivery-goal

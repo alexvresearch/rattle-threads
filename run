@@ -43,6 +43,7 @@ case "${1:-example}" in
             compile "$main"
         done
         sh tests/refusal/run.sh
+        sh tests/group_refusal/run.sh
         ;;
     prove)
         if [ -n "${RATTLE_SOURCE-}" ]; then

@@ -23,9 +23,13 @@
 - **Nested calls** from any thread, all on the same workers
 
 The [proofs](CONTRIBUTING.md#proof-coverage) show that each returned result belongs
-to the right input, in order. If the system refuses a worker, the caller does
+to the right input, in order. If the system refuses a shared worker, the caller does
 the work itself. A callback can still block. The standard library gives no
 termination guarantee for scoped threads.
+
+On main (unreleased), [dedicated worker groups](API.md#dedicated-worker-groups-main-unreleased)
+offer separate threads with group labels and explicit shutdown.
+A refused start closes the group and drains earlier workers.
 
 ## Quick start
 

@@ -1,0 +1,68 @@
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::thread;
+use threads::{Pool, WorkerGroup};
+
+struct Ticket<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Ticket<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Relaxed);
+    }
+}
+
+fn main() {
+    let ready = Barrier::new(3);
+    let check = Barrier::new(2);
+    let checked = Barrier::new(2);
+    let exited = AtomicUsize::new(0);
+    let dropped = AtomicUsize::new(0);
+    let borrowed = [17usize, 23];
+    thread::scope(|scope| {
+        assert!(WorkerGroup::new(scope, "").is_none());
+        assert!(WorkerGroup::new(scope, "a\0b").is_none());
+        assert!(WorkerGroup::new(scope, "0123456789012345678901234567890123456789012345678901234567890123").is_none());
+        let mut boundary = WorkerGroup::new(scope, "012345678901234567890123456789012345678901234567890123456789012").unwrap();
+        assert_eq!(boundary.shutdown(), 0);
+
+        let mut a = WorkerGroup::new(scope, "same").unwrap();
+        let mut b = WorkerGroup::new(scope, "same").unwrap();
+        assert_eq!(a.start(|name, index, stop| {
+            assert_eq!(name, "same");
+            assert_eq!(index, 0);
+            ready.wait();
+            while !stop.load(Acquire) { std::hint::spin_loop(); }
+            exited.fetch_add(1, Relaxed);
+        }), Ok(0));
+        assert_eq!(b.start(|name, index, stop| {
+            assert_eq!(name, "same");
+            assert_eq!(index, 0);
+            ready.wait();
+            check.wait();
+            assert!(!stop.load(Acquire));
+            checked.wait();
+            while !stop.load(Acquire) { std::hint::spin_loop(); }
+            exited.fetch_add(1, Relaxed);
+        }), Ok(0));
+        ready.wait();
+        assert_eq!(a.shutdown(), 1);
+        assert_eq!(exited.load(Relaxed), 1);
+        assert_eq!(a.shutdown(), 0);
+        let ticket = Ticket(&dropped);
+        assert_eq!(a.start(move |_, _, _| {
+            drop(ticket);
+            panic!("closed group started work");
+        }), Err(0));
+        assert_eq!(dropped.load(Relaxed), 1);
+        check.wait();
+        checked.wait();
+        assert_eq!(b.start(|_, index, _| {
+            assert_eq!(borrowed[index], 23);
+            exited.fetch_add(1, Relaxed);
+        }), Ok(1));
+        assert_eq!(Pool::new(2).map(&borrowed, |x| *x), vec![17usize, 23]);
+        drop(b);
+        assert_eq!(exited.load(Relaxed), 3);
+    });
+    println!("group labels, isolation, explicit shutdown and drop ok");
+}

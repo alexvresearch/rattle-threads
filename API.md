@@ -3,7 +3,7 @@
 Import from `threads`. The [guide](docs/README.md) helps to choose a call.
 
 Calls are methods of `Pool` unless otherwise marked. A callback gets borrowed data unless noted, and is itself
-passed by value. No call returns before all its work is done.
+passed by value. A pool operation waits for its work. A dedicated worker group can remain active across calls.
 
 ## Choose an indexed output
 
@@ -35,6 +35,31 @@ shows how to validate an offset and count before changing any rows.
 | `Pool::for_callers(total, callers)` (main, unreleased) | `None` for zero callers or more callers than slots. Otherwise `Some(pool)` with `pool.threads() == total - callers + 1`. Starts no threads. [Sizing shared workers](docs/README.md#choose-a-budget) |
 | `Pool::available()` | One thread for each processor that this one may use, or one if the system doesn't say. A container's processor quota isn't counted. |
 | `pool.threads()` | The budget, at least one. |
+
+## Dedicated worker groups (main, unreleased)
+
+Use [`WorkerGroup`](examples/group.rt) inside `std::thread::scope` for
+workers that must stay separate from the shared pool. Each successful
+start creates a dedicated thread for one callback. The group owns its
+handles and stop flag. Two groups with identical labels remain separate.
+There is no shared queue, automatic thread limit or promise of CPU affinity.
+
+| Call | Result |
+| --- | --- |
+| `WorkerGroup::new(scope, name)` | An empty group, or `None` if the name is empty, exceeds 63 UTF-8 bytes or contains NUL. The name is a callback label. The plain Rattle runtime ignores OS thread names. |
+| `group.start(work)` | `Ok(index)` for a new worker. The callback receives the label, its zero-based index and a borrowed stop flag. A refused start drops that callback, closes the group, signals earlier workers and returns `Err(number_joined)`. Starting on a closed group returns `Err(0)`. |
+| `group.shutdown()` | Closes the group, signals all its workers and waits for their callbacks. Returns the number joined, including those that had already finished. Repeated calls return zero. |
+
+A worker can borrow values that live through the enclosing scope. For
+long-running work, read `stop.load(Ordering::Acquire)` between units of
+work and return when it is true. Treat the flag as read-only. A worker
+that stores to it can signal its peers. Only the caller joins the group.
+An ordinary drop also calls `shutdown`. A blocking callback can prevent
+shutdown, drop or cleanup after a refused start from returning. Avoid
+waiting for another worker whose creation could fail. A refused start can
+drop values captured by the callback before earlier workers get the stop
+signal. Their destructors must be able to finish without waiting for those
+workers. The enclosing standard scope manages thread teardown.
 
 ## Loops
 

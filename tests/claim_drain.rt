@@ -1,0 +1,74 @@
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
+use std::thread;
+use threads::Pool;
+
+struct Token<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Token<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Relaxed);
+    }
+}
+
+// The owner can abandon work before publication, race to claim it, or
+// collect it after all workers return. Track each job independently.
+fn batch(pool: &Pool, base: usize) {
+    let gate = AtomicBool::new(false);
+    let calls: Vec<_> = (0usize..24).map(|_| AtomicUsize::new(0)).collect();
+    let inputs: Vec<_> = (0usize..24).map(|_| AtomicUsize::new(0)).collect();
+    let outputs: Vec<_> = (0usize..24).map(|_| AtomicUsize::new(0)).collect();
+    let late = pool.scope(|scope| {
+        let mut retained = Vec::new();
+        for i in 0usize..24 {
+            let released = &gate;
+            let count = &calls[i];
+            let input = Token(base + i, &inputs[i]);
+            let output = &outputs[i];
+            let job = scope.spawn(move || {
+                while !released.load(Acquire) { thread::yield_now(); }
+                count.fetch_add(1, Relaxed);
+                let reply = Token(input.0, output);
+                drop(input);
+                reply
+            });
+            let Err(handle) = job.try_join() else { panic!("unreleased"); };
+            if i % 3 == 0 { drop(handle); } else { retained.push((i, handle)); }
+        }
+        gate.store(true, Release);
+        let mut after = Vec::new();
+        for (i, handle) in retained {
+            if i % 3 == 1 {
+                let answer = handle.join();
+                assert_eq!(answer.0, base + i);
+                drop(answer);
+            } else {
+                after.push((i, handle));
+            }
+        }
+        after
+    });
+    for i in 0usize..24 {
+        assert_eq!(calls[i].load(Relaxed), 1);
+        assert_eq!(inputs[i].load(Relaxed), 1);
+        assert_eq!(outputs[i].load(Relaxed), if i % 3 == 2 { 0 } else { 1 });
+    }
+    for (i, handle) in late {
+        let Ok(answer) = handle.try_join() else { panic!("pending after scope"); };
+        assert_eq!(answer.0, base + i);
+        drop(answer);
+        assert_eq!(outputs[i].load(Relaxed), 1);
+    }
+}
+
+fn main() {
+    for budget in [2usize, 4] {
+        let pool = Pool::new(budget);
+        thread::scope(|scope| {
+            for caller in 0usize..4 {
+                let pool = &pool;
+                scope.spawn(move || { batch(pool, caller * 100); });
+            }
+        });
+    }
+    println!("abandoned, racing and late jobs each completed once");
+}

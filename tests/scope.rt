@@ -83,10 +83,44 @@ fn reordered(pool: &Pool) {
     for count in &calls { assert_eq!(count.load(Relaxed), 1); }
 }
 
+// An empty answer slot is different from a published optional answer.
+fn optional_answers(pool: &Pool) {
+    let release = AtomicBool::new(pool.threads() == 1);
+    let calls = AtomicUsize::new(0);
+    let mut late = pool.scope(|scope| {
+        let mut pending = Vec::new();
+        for i in 0usize..8 {
+            let gate = &release;
+            let count = &calls;
+            let handle = scope.spawn(move || {
+                count.fetch_add(1, Relaxed);
+                while !gate.load(Acquire) { thread::yield_now(); }
+                if i % 2 == 0 { None } else { Some(i) }
+            });
+            if pool.threads() == 1 {
+                let Ok(answer) = handle.try_join() else { panic!("inline job pending"); };
+                assert_eq!(answer, if i % 2 == 0 { None } else { Some(i) });
+            } else {
+                let Err(again) = handle.try_join() else { panic!("answer before release"); };
+                pending.push(again);
+            }
+        }
+        release.store(true, Release);
+        pending
+    });
+    assert_eq!(calls.load(Relaxed), 8);
+    while let Some(handle) = late.pop() {
+        let i = late.len();
+        let Ok(answer) = handle.try_join() else { panic!("finished job pending"); };
+        assert_eq!(answer, if i % 2 == 0 { None } else { Some(i) });
+    }
+}
+
 fn main() {
     let text = String::from("shared workers");
     for budget in [0usize, 1, 2, 4, 9] {
         let pool = Pool::new(budget);
+        optional_answers(&pool);
 
         if pool.threads() > 1 {
             pending(&pool, false);
