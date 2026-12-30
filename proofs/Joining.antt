@@ -1,0 +1,186 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Joining {𝓁} ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Rattle.alloc.contracts {𝓁} use vec-into_iter-IntoIter-read-Hidden as IterHidden
+use Rattle.threads.crate.needs {𝓁} as needs
+use Rattle.threads.crate.invariants {𝓁} as invariants
+from Rattle.threads.specs.Joining use outcomes
+from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
+from Rattle.std.specs.Concurrency.Thread use Handle, handle_of
+from RattleAssertions.Assertion {𝓁} use Resources, emp, ◌∗◌, ◌⊢◌
+from RattleOwnership.Builtin {𝓁} use HasBuiltins
+from RattleOwnership.Meaning {𝓁} use mean
+from RattleOwnership.Model use nil
+from RattleOwnership.Setting {𝓁} use
+    Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
+from RattleSpecs.Contract {𝓁} use the_logic
+from RattleSpecs.Proofs.SepAssertion {𝓁} use assoc, itself, mono, second, ◌⨾◌
+from RattleSpecs.Proofs.SepObtaining use obtain
+from RattleSpecs.Proofs.SepQuantifiers use choosing
+from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, ◌>>=◌, ◌>>◌
+from RattleTypes.Observing use observed_both, observed_mono, observed_twice
+from RattleTyping.Entry {𝓁} use Entry
+from native.List use drop, drop-drop, take, take-add, take-length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+split : (workers : List Handle) (left right count : ℕ) (worker : Handle) (tail : List Handle)
+    → count ≡ left + suc right → drop left workers ≡ worker ∷ tail
+    → (take count workers ≡ take left workers ++ (worker ∷ take right tail))
+      × (drop count workers ≡ drop right tail)
+split workers left right count worker tail sum middle =
+    (ap (λ n. take n workers) sum ∙ take-add left (suc right) workers
+       ∙ ap (λ rest. take left workers ++ take (suc right) rest) middle,
+     ap (λ n. drop n workers) sum ∙ sym (drop-drop (suc right) left workers)
+       ∙ ap (drop (suc right)) middle)
+
+pub group-member-impl-Drain-env-prefix-returns-clause-rest : needs.group-member-impl-Drain-env-prefix-returns-clause-rest-goal
+group-member-impl-Drain-env-prefix-returns-clause-rest it =
+    let next = (rw it.unwrap-worker.ensures.value at it.next.ensures.value).lower in
+    let mid = sym it.prefix-left.ensures.rest ∙ next in
+    let cut = split it.args.self.old.workers it.before-2.result it.after.result it.args.count
+        it.unwrap-worker.result it.borrow-next.new
+        (omega only (it.before-2.is, it.after.is, it.if-count-eq0.is)) mid in
+    it.prefix-right.ensures.rest ∙ sym cut.1
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃iter : IterHidden⦄ ⦃hidden : Hidden⦄ where
+  combine : (front back : List Handle)
+      → mean (outcomes front) ∗ mean (outcomes back) ⊢ mean (outcomes (front ++ back))
+  combine [] _ = second _
+  combine (_ ∷ tail) back = assoc _ _ _ ⨾ mono itself (combine tail back)
+
+  pub group-member-impl-Drain-env-prefix-returns-then-count-eq0* : (e : Entry needs.group-member-impl-Drain-env-prefix-subject)
+      → needs.group-member-impl-Drain-env-prefix-returns-then-count-eq0*-goal e
+  group-member-impl-Drain-env-prefix-returns-then-count-eq0* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "empty", "tail" ]
+      have [ "known" ] [ "known", "same" ] (observed_twice _)
+      have [ "same", "empty" ] [ "none" ] itself
+      finish [ "alive", "known", "none", "tail" ]
+          (mono itself (choosing _ (needs.group-member-impl-Drain-env-prefix-returns-then-count-eq0*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt))
+              (mono (choosing _ [] (mono (observed_mono λ _ facts. facts.1) itself)) itself))));
+  }
+
+  pub group-member-impl-Drain-env-prefix-prefix-left* : (e : Entry needs.group-member-impl-Drain-env-prefix-subject)
+      → needs.group-member-impl-Drain-env-prefix-prefix-left*-goal e
+  group-member-impl-Drain-env-prefix-prefix-left* _ _ _ _ _ _ _ = record {
+    kept = emp;
+    gives = λ _ _. by do
+      begin [ "alive", "known", "rest" ]
+      have [] [ "kept" ] itself
+      finish [ "alive", "rest", "kept" ] itself;
+    takes = λ _ _ _ _. by do
+      begin [ "alive", "known", "left", "kept" ]
+      front ← obtain "left" itself
+      have [ "left" ] [ "front-is", "front" ] itself
+      have [ "known" ] [ "known", "copy" ] (observed_twice _)
+      have [ "copy", "front-is" ] [ "facts" ] (observed_both _ _)
+      finish [ "alive", "known", "facts", "front" ]
+          (mono itself (choosing _ nil (mono (observed_mono λ _ _. (refl, tt))
+            (choosing _ front (mono (observed_mono λ _ pair.
+              let ((facts, ties), _) = pair.0 in
+              cc only (ties.args-count, ties.args-self, ties.argument-0, ties.argument-1,
+                facts.before-2.is, pair.1)) itself)))));
+  }
+
+  pub group-member-impl-Drain-env-prefix-join* : (e : Entry needs.group-member-impl-Drain-env-prefix-subject)
+      → needs.group-member-impl-Drain-env-prefix-join*-goal e
+  group-member-impl-Drain-env-prefix-join* e _ _ _ old _ _ = record {
+    kept = mean (invariants.group-member-impl-Drain-env-prefix-prefix-left*-rest e.generics e.arguments old);
+    gives = λ _ _. by do
+      begin [ "alive", "known", "left" ]
+      have [] [ "required" ] itself
+      finish [ "alive", "required", "left" ] itself;
+    takes = λ result _ _ _. by do
+      begin [ "alive", "known", "outcome", "left" ]
+      worker ← obtain "outcome" itself
+      have [ "outcome" ] [ "who", "value" ] itself
+      finish [ "alive", "who", "left", "value" ] (
+          mono itself (choosing _ worker (mono (observed_mono λ _ is. (is, tt))
+            (mono itself (choosing _ result itself)))));
+  }
+
+  -- Concatenate the two recursive results around the actual joined worker.
+  pub group-member-impl-Drain-env-prefix-prefix-right* : (e : Entry needs.group-member-impl-Drain-env-prefix-subject)
+      → needs.group-member-impl-Drain-env-prefix-prefix-right*-goal e
+  group-member-impl-Drain-env-prefix-prefix-right* e _ _ _ worker _ _ = record {
+    kept = mean (invariants.group-member-impl-Drain-env-prefix-join*-rest e.generics e.arguments worker);
+    gives = λ _ _. by do
+      begin [ "alive", "known", "kept" ]
+      have [] [ "required" ] itself
+      finish [ "alive", "required", "kept" ] itself;
+    takes = λ _ _ _ _. by do
+      begin [ "alive", "known", "right", "kept" ]
+      have [ "kept" ] [ "left", "middle" ] itself
+      front ← obtain "left" itself
+      back ← obtain "right" itself
+      have [ "left" ] [ "front-is", "front" ] itself
+      have [ "right" ] [ "back-is", "back" ] itself
+      have [ "known" ] [ "known", "copy" ] (observed_twice _)
+      have [ "copy", "front-is" ] [ "prefix" ] (observed_both _ _)
+      have [ "prefix", "back-is" ] [ "facts" ] (observed_both _ _)
+      have [ "front", "middle", "back" ] [ "joined" ] (combine front (handle_of worker ∷ back))
+      finish [ "alive", "known", "facts", "joined" ]
+          (mono itself (choosing _ nil (mono (observed_mono λ _ _. (refl, tt))
+            (choosing _ (front ++ (handle_of worker ∷ back)) (mono (observed_mono λ _ all.
+              let ((it, ties), _) = all.0.0 in
+              let next = (rw it.unwrap-worker.ensures.value at it.next.ensures.value).lower in
+              let mid = sym it.prefix-left.ensures.rest ∙ next in
+              let cut = split it.args.self.old.workers it.before-2.result it.after.result it.args.count
+                  it.unwrap-worker.result it.borrow-next.new
+                  (omega only (it.before-2.is, it.after.is, it.if-count-eq0.is)) mid in
+              cc only (ties.args-count, ties.args-self, ties.argument-0, ties.argument-1,
+                it.before-2.is, it.join.ensures*, ties.rest, all.0.1, all.1, cut.0)) itself)))));
+  }
+
+  pub group-member-impl-Drain-env-prefix-returns* : (e : Entry needs.group-member-impl-Drain-env-prefix-subject)
+      → needs.group-member-impl-Drain-env-prefix-returns*-goal e
+  group-member-impl-Drain-env-prefix-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "joined", "tail" ]
+      finish [ "alive", "known", "result", "joined", "tail" ]
+          (mono itself (choosing _ (needs.group-member-impl-Drain-env-prefix-returns*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt)) itself)));
+  }
+
+mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃iter : IterHidden⦄ ⦃hidden : Hidden⦄ where
+  -- The iterator was made from the vector taken from this group. Its full
+  -- prefix names exactly the original workers, including when it is empty.
+  pub group-impl-WorkerGroup-a-env-shutdown-prefix-joined* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-shutdown-subject)
+      → needs.group-impl-WorkerGroup-a-env-shutdown-prefix-joined*-goal e
+  group-impl-WorkerGroup-a-env-shutdown-prefix-joined* _ _ _ _ _ _ _ = record {
+    kept = emp;
+    gives = λ _ _. by do
+      begin [ "alive", "known", "rest" ]
+      have [] [ "kept" ] itself
+      finish [ "alive", "rest", "kept" ] itself;
+    takes = λ _ _ _ _. by do
+      begin [ "alive", "known", "prefix", "kept" ]
+      workers ← obtain "prefix" itself
+      have [ "prefix" ] [ "same", "outcomes" ] itself
+      have [ "known" ] [ "known", "copy" ] (observed_twice _)
+      have [ "copy", "same" ] [ "facts" ] (observed_both _ _)
+      finish [ "alive", "known", "facts", "outcomes" ]
+          (mono itself (choosing _ nil (mono (observed_mono λ _ _. (refl, tt))
+            (choosing _ workers (mono (observed_mono λ _ pair.
+              let ((it, ties), _) = pair.0 in
+              cc only (ties.args-self, ties.argument-0, ties.argument-1,
+                it.len-count.ensures.value, it.take-workers.ensures.taken, it.into_iter.ensures.value,
+                take-length it.args.self.old.workers, pair.1)) itself)))));
+  }
+
+  pub group-impl-WorkerGroup-a-env-shutdown-returns* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-shutdown-subject)
+      → needs.group-impl-WorkerGroup-a-env-shutdown-returns*-goal e
+  group-impl-WorkerGroup-a-env-shutdown-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "joined", "tail" ]
+      finish [ "alive", "known", "result", "joined", "tail" ]
+          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-shutdown-returns*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt)) itself)));
+  }

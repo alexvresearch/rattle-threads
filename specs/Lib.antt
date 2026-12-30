@@ -9,6 +9,7 @@ from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 pub mod Lifecycle
+pub mod Joining
 pub mod Registration
 
 -- Thread the accumulator through the merge calls in input order.

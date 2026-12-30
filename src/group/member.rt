@@ -1,29 +1,38 @@
-ghost { from Rattle.std.specs.Concurrency.Thread use fulfilling };
-ghost { from RattleOwnership.Formula.Binders use fsome };
-ghost { from RattleOwnership.Model use Model };
+ghost { from Prim.Native.Nat use ◌≤◌ };
+ghost { from Rattle.threads.specs.Joining use joined };
+ghost { from RattleOwnership.References use mut_now };
+ghost { from native.List use drop, length, take };
 ghost { from std.Path use ◌≡◌ };
 
 use std::thread::ScopedJoinHandle;
+use std::vec::IntoIter;
 
-// Give the scoped handle a named receiver so its decoded model can be
-// used in the resource postcondition. No new field is stored in the group.
-pub(super) struct JoinStep<'env> {
-    pub(super) worker: ScopedJoinHandle<'env, ()>,
+// Drain a prefix in iterator order. Each child has at most half as many
+// workers, so the call stack grows logarithmically.
+pub(super) struct Drain<'env> {
+    pub(super) workers: IntoIter<ScopedJoinHandle<'env, ()>>,
 }
 
-impl<'env> JoinStep<'env> {
-    // The loop uses the count clause. The outcome is local to this step.
-    #[inline(always)]
+impl<'env> Drain<'env> {
     #[partial]
     #[never_panics]
-    pub(super) fn collect(self) -> usize
-        ensures count { result ≡ 1 }
+    pub(super) fn prefix(&mut self, count: usize) -> usize
+        requires enough { count ≤ length self.old.workers }
+        ensures total { result ≡ count }
+        ensures rest { self.new.workers ≡ drop count self.old.workers }
         ensures* {
-            fsome Model λ value.
-                fulfilling (λ ends. (Self-source.decode ends self-model).worker) value
+            joined (λ ends. take count (Self-source.decode ends (mut_now self-model)).workers)
         }
     {
-        self.worker.join();
-        1usize
+        if count == 0 {
+            return 0;
+        }
+        let before = (count - 1) / 2;
+        let after = count - 1 - before;
+        let left = self.prefix(before);
+        let worker = self.workers.next().unwrap();
+        worker.join();
+        let right = self.prefix(after);
+        left + 1 + right
     }
 }

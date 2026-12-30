@@ -40,6 +40,12 @@ pub mod Fresh
 pub mod Mutable
 pub mod Batch
 pub mod Weight
+pub mod Joining
+pub from Rattle.threads.crate.proofs.Joining {𝓁} use
+    group-member-impl-Drain-env-prefix-returns-then-count-eq0*,
+    group-member-impl-Drain-env-prefix-prefix-left*, group-member-impl-Drain-env-prefix-join*,
+    group-member-impl-Drain-env-prefix-prefix-right*, group-member-impl-Drain-env-prefix-returns*,
+    group-impl-WorkerGroup-a-env-shutdown-prefix-joined*, group-impl-WorkerGroup-a-env-shutdown-returns*
 
 pub visit-closure-1-Fn-call-f-allowed : needs.visit-closure-1-Fn-call-f-allowed-goal
 visit-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
@@ -1158,39 +1164,4 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hi
             (mono (observed_mono λ _ _. (refl, tt))
               (mono itself (mono (choosing _ (left_of (right_of h.models))
                 (mono (observed_mono λ _ facts. facts.1) itself) ⨾ on_right _) itself)))));
-  }
-
-  -- Choose the handle model supplied by ScopedJoinHandle::join and
-  -- retain its actual outcome half under the same model.
-  pub group-member-impl-JoinStep-env-collect-join* : (e : Entry needs.group-member-impl-JoinStep-env-collect-subject)
-      → needs.group-member-impl-JoinStep-env-collect-join*-goal e
-  group-member-impl-JoinStep-env-collect-join* _ _ _ _ _ _ _ = record {
-    kept = emp;
-    gives = λ _ _. by do
-      begin [ "alive", "known", "rest" ]
-      have [] [ "kept" ] itself
-      finish [ "alive", "rest", "kept" ] itself;
-    takes = λ result _ _ _. by do
-      begin [ "alive", "known", "outcome", "kept" ]
-      worker ← obtain "outcome" itself
-      finish [ "alive", "outcome" ] (
-          mono itself (choosing _ worker (mono (observed_mono λ _ is. (is, tt))
-            (choosing _ result itself))));
-  }
-
-  -- Repackage the saved outcome and the observation tying it to self.worker.
-  pub group-member-impl-JoinStep-env-collect-returns* : (e : Entry needs.group-member-impl-JoinStep-env-collect-subject)
-      → needs.group-member-impl-JoinStep-env-collect-returns*-goal e
-  group-member-impl-JoinStep-env-collect-returns* e _ h = record {
-    same_locals = refl;
-    steps = by do
-      begin [ "alive", "known", "count", "outcome", "tail" ]
-      value ← obtain "outcome" itself
-      have [ "known" ] [ "known", "same" ] (observed_twice _)
-      have [ "same", "outcome" ] [ "returned" ] itself
-      finish [ "alive", "known", "count", "returned", "tail" ]
-          (mono itself (choosing _ (needs.group-member-impl-JoinStep-env-collect-returns*-after e h (record {})).0
-            (mono (observed_mono λ _ _. (refl, tt))
-              (mono itself (mono (choosing _ value (choosing _ (left_of (right_of h.models))
-                (mono (observed_mono λ _ facts. facts.1) itself))) itself)))));
   }

@@ -4,6 +4,7 @@ ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
 ghost { from Rattle.core.specs.Sequences.Search use HasAny };
 ghost { use RattleGenerated.Prelude as variants };
 ghost { from RattleOwnership.References use decode_mut };
+ghost { from Rattle.threads.specs.Joining use joined };
 ghost { from Rattle.threads.specs.Registration use appended, empty, registered };
 ghost { from native.Bool use eqb };
 ghost { from native.List use length };
@@ -126,13 +127,17 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         ensures count { result ≡ length self.old.workers }
         ensures drained { (self.new.workers ≡ empty) × (self.new.closed ≡ bools.true) }
         ensures label { self.new.name ≡ self.old.name }
+        ensures* {
+            joined (λ ends. (decode_mut Self-source.decode ends self-model).old.workers)
+        }
     {
         self.closed = true;
         self.stop.store(true, Release);
-        let mut joined = 0usize;
-        for worker in std::mem::take(&mut self.workers) {
-            joined += member::JoinStep { worker }.collect();
-        }
+        let count = self.workers.len();
+        let workers = std::mem::take(&mut self.workers);
+        let mut cursor = member::Drain { workers: workers.into_iter() };
+        let joined = cursor.prefix(count);
+        drop(cursor.workers);
         joined
     }
 }

@@ -156,17 +156,24 @@ callback’s result if it finishes. It leaves the stop flag’s identity open.
 Refusal and shutdown close the group, clear its handles and report the
 previous count.
 
-The shutdown loop adds the return value of `JoinStep::collect` for each
-handle. On return, that private helper proves both a count of one and the
-standard library’s `fulfilling` assertion for the specific handle it owned.
-[The proof](proofs/Lib.antt) takes the outcome from the scoped join.
-[The loop invariant](proofs/Invariants.antt) keeps the count plus the
-number of remaining handles equal to the original length. Only the count
-carries across iterations. The public contract leaves progress and the
-combined set of outcomes open.
+The [private drain](src/group/member.rt) consumes a prefix of the handle
+iterator. It joins the left part, the middle worker and then the right
+part. Both parts have at most half the original length. This keeps join
+order and uses logarithmic stack space. Each call accounts for its
+consumed prefix and leaves the exact remaining suffix in the iterator.
 
-[Group tests](tests/group.rt) check separate stop flags for equal labels
-and callback completion before drop returns. [Refusal tests](tests/group_refusal/run.sh)
+The [proof](proofs/Joining.antt) combines the individual join outcomes.
+On return from shutdown, [the contract](specs/Joining.antt) carries the
+standard library's `fulfills` assertion for each original handle. It
+hides the result models. No result list is allocated at runtime.
+The public return value remains the number joined. The proof does not
+establish termination or distinguish stop flags. Start refusal and drop
+do not expose the collection of outcomes in their own contracts.
+
+[Group tests](tests/group.rt) check separate stop flags for equal labels,
+completion before drop and per-worker effects before the enclosing scope
+exits. They include odd and even group sizes and repeated shutdown.
+[Refusal tests](tests/group_refusal/run.sh)
 substitute the builder failure in a temporary source copy after zero or
 two real starts. In the two-start case another group with the same label
 stays active and starts a further worker after the refusal. Signal

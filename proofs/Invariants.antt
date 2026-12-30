@@ -1,23 +1,27 @@
 from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
-from Rattle.threads.crate.contracts {𝓁} use group-member-impl-JoinStep-env-collect-contract
-from Rattle.threads.contracts {𝓁} use group-WorkerGroup-source, group-impl-WorkerGroup-a-env-start-contract
+from Rattle.alloc.contracts {𝓁} use vec-into_iter-IntoIter-read-Hidden as IterHidden
+from Rattle.threads.crate.contracts {𝓁} use group-member-impl-Drain-env-prefix-contract
+from Rattle.threads.contracts {𝓁} use
+    group-member-Drain-source, group-WorkerGroup-source,
+    group-impl-WorkerGroup-a-env-start-contract, group-impl-WorkerGroup-a-env-shutdown-contract
 from Rattle.threads.specs.Registration use pending
-from Rattle.threads.crate.given {𝓁} use group-member-impl-JoinStep-env-collect-given
+from Rattle.threads.specs.Joining use joined as joined_workers
 from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
 from Rattle.std.specs.Concurrency.Thread use fulfills, handle_of
 from RattleChecker.Starred {𝓁} use RestAfterCall
 from RattleLanguage.Types use Declarations
+from RattleOwnership.Formula use ◌⋆◌
 from RattleOwnership.Formula.Binders use fsome
-from RattleOwnership.Model use Model, left_of, right_of
+from RattleOwnership.Model use Model, left_of, nil, number_of, right_of
 from RattleOwnership.References use mut_now
 from Rattle.threads_loops.specs use joined
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired
-from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌
-from native.List use length
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.List use length, take
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
@@ -305,22 +309,46 @@ group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest ⦃hidden⦄ ⦃D�
       (λ job. (signal : _) × g.F-FnOnce.post job.work (job.name, job.index, signal) tt)
       worker
 
--- Every join consumes the next handle taken from this group. No worker
--- can be skipped when the iterator reaches the end.
+abbrev pub group-member-impl-Drain-env-prefix : goal.group-member-impl-Drain-env-prefix-given {0}
+group-member-impl-Drain-env-prefix = record {
+  returns-then-count-eq0*-requires = λ now. take now.args.count now.args.self.old.workers ≡ [];
+  prefix-left*-ensures = λ now. now.rest ≡ nil;
+  join*-ensures = λ now. now.argument-0 ≡ handle_of now.rest;
+  prefix-right*-ensures = λ now. now.rest ≡ nil;
+  returns*-requires = λ now. now.rest ≡ nil;
+}
+
+-- Keep the original prefix under the same borrow ends as the incoming cursor.
+abbrev pub group-member-impl-Drain-env-prefix-prefix-left*-rest :
+    ⦃iter : IterHidden⦄ ⦃hidden : Hidden⦄ ⦃D : Declarations⦄ → RestAfterCall group-member-impl-Drain-env-prefix-contract
+group-member-impl-Drain-env-prefix-prefix-left*-rest ⦃iter⦄ ⦃hidden⦄ ⦃D⦄ g args _ =
+    let source = group-member-Drain-source D g.lifetime-env in
+    let count = number_of (left_of (right_of args.models)) in
+    joined_workers (λ ends. take ((count - 1) / 2) (source.decode ends (mut_now (left_of args.models))).workers)
+
+-- Only the middle call needs a model for one particular worker.
+abbrev pub group-member-impl-Drain-env-prefix-join*-rest :
+    ⦃iter : IterHidden⦄ ⦃hidden : Hidden⦄ ⦃D : Declarations⦄ → RestAfterCall group-member-impl-Drain-env-prefix-contract
+group-member-impl-Drain-env-prefix-join*-rest ⦃iter⦄ ⦃hidden⦄ ⦃D⦄ g args worker =
+    group-member-impl-Drain-env-prefix-prefix-left*-rest g args nil
+      ⋆ (fsome Model λ value. fulfills (handle_of worker) value)
+
+abbrev pub group-member-impl-Drain-env-prefix-prefix-right*-rest :
+    ⦃iter : IterHidden⦄ ⦃hidden : Hidden⦄ ⦃D : Declarations⦄ → RestAfterCall group-member-impl-Drain-env-prefix-contract
+group-member-impl-Drain-env-prefix-prefix-right*-rest ⦃iter⦄ ⦃hidden⦄ ⦃D⦄ g args _ =
+    let source = group-member-Drain-source D g.lifetime-env in
+    let count = number_of (left_of (right_of args.models)) in
+    joined_workers (λ ends. take count (source.decode ends (mut_now (left_of args.models))).workers)
+
 abbrev pub group-impl-WorkerGroup-a-env-shutdown : goal.group-impl-WorkerGroup-a-env-shutdown-given {0}
 group-impl-WorkerGroup-a-env-shutdown = record {
-  loop-worker = λ now. record {
-    count : now.joined + length now.worker-iterator ≡ length now.args.self.old.workers;
-  };
+  prefix-joined*-ensures = λ now. now.rest ≡ nil;
+  returns*-requires = λ now. now.rest ≡ nil;
 }
 
-abbrev pub group-member-impl-JoinStep-env-collect : group-member-impl-JoinStep-env-collect-given
-group-member-impl-JoinStep-env-collect = record {
-  join*-ensures = λ now. now.argument-0 ≡ handle_of now.rest;
-  returns*-requires = λ now. now.args.self.worker ≡ handle_of now.rest;
-}
-
-abbrev pub group-member-impl-JoinStep-env-collect-join*-rest :
-    ⦃hidden : Hidden⦄ → ⦃D : Declarations⦄ → RestAfterCall group-member-impl-JoinStep-env-collect-contract
-group-member-impl-JoinStep-env-collect-join*-rest _ _ worker =
-    fsome Model λ value. fulfills (handle_of worker) value
+-- Retain one outcome per original worker through destruction of the empty iterator.
+abbrev pub group-impl-WorkerGroup-a-env-shutdown-prefix-joined*-rest :
+    ⦃hidden : Hidden⦄ ⦃D : Declarations⦄ → RestAfterCall group-impl-WorkerGroup-a-env-shutdown-contract
+group-impl-WorkerGroup-a-env-shutdown-prefix-joined*-rest ⦃hidden⦄ ⦃D⦄ g args _ =
+    let source = group-WorkerGroup-source D g.lifetime-a g.lifetime-env in
+    joined_workers (λ ends. (source.decode ends (mut_now (left_of args.models))).workers)

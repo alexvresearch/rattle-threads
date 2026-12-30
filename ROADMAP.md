@@ -20,9 +20,9 @@ It runs on x86-64 Linux.
 [`WorkerGroup`](examples/group.rt) starts dedicated scoped workers with
 logical labels, cooperative shutdown and cleanup on start refusal. Shared
 pool budgets still apply only to the shared workers. OS naming and affinity
-remain outside this API. The [per-handle proof](src/group/member.rt) covers
-one successful join at a time. A contract that collects every worker's
-outcome across the entire shutdown loop remains open.
+remain outside this API. Explicit shutdown now accounts for [every original
+handle](specs/Joining.antt) on return. Stop flag identity and exposing the
+same collection of outcomes through refusal and drop remain open.
 
 `Pool::filter_owned` evaluates a predicate on the pool and moves matching
 items into a new vector on the caller. The output size comes from a count

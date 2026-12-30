@@ -1,0 +1,17 @@
+from Rattle.std.specs.Concurrency.Thread use Handle, fulfills
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Formula use Formula, ftrue, ◌⋆◌
+from RattleOwnership.Formula.Binders use fobservation, fsome
+from RattleOwnership.Model use Model
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Keep one fulfillment resource per handle, in the original vector order.
+abbrev pub outcomes {𝓁} : List Handle → Formula {𝓁}
+outcomes [] = ftrue
+outcomes (worker ∷ tail) = (fsome Model λ value. fulfills worker value) ⋆ outcomes tail
+
+-- Compare handles at the same borrow ends as the caller.
+abbrev pub joined {𝓁} : (Ends → List Handle) → Formula {𝓁}
+joined before = fsome (List Handle) λ workers.
+    fobservation (λ ends. before ends ≡ workers) ⋆ outcomes workers

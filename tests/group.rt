@@ -11,7 +11,36 @@ impl<'a> Drop for Ticket<'a> {
     }
 }
 
+fn completed_before_return() {
+    for count in [0usize, 1, 2, 3, 4, 5, 7, 8, 9] {
+        let mut finished = Vec::new();
+        for _ in 0..count {
+            finished.push(AtomicUsize::new(0));
+        }
+        thread::scope(|scope| {
+            let mut group = WorkerGroup::new(scope, "readings").unwrap();
+            for slot in 0..count {
+                assert_eq!(group.start(|name, index, stop| {
+                    assert_eq!(name, "readings");
+                    let ticket = Ticket(&finished[index]);
+                    if index % 2 == 0 {
+                        while !stop.load(Acquire) { std::hint::spin_loop(); }
+                    }
+                    drop(ticket);
+                }), Ok(slot));
+            }
+            assert_eq!(group.shutdown(), count);
+            // Inspect the workers before the enclosing scope can join them.
+            for index in 0..count {
+                assert_eq!(finished[index].load(Relaxed), 1);
+            }
+            assert_eq!(group.shutdown(), 0);
+        });
+    }
+}
+
 fn main() {
+    completed_before_return();
     let ready = Barrier::new(3);
     let check = Barrier::new(2);
     let checked = Barrier::new(2);
