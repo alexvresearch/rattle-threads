@@ -1,14 +1,18 @@
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
+from Rattle.core.contracts {𝓁} use str-RefStr-source
+from Rattle.threads.specs.Registration use Callback
 from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
 from RattleAssertions.Assertion {𝓁} use Resources, emp
 from RattleOwnership.Builtin {𝓁} use HasBuiltins
-from RattleOwnership.Model use left_of, right_of
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use left_of, number_of, right_of
 from RattleOwnership.Setting {𝓁} use
     Setting, the_base, the_declarations, the_lifetimes, the_machine, the_notes
 from RattleSpecs.Contract {𝓁} use the_logic
-from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono
+from RattleSpecs.Proofs.SepAssertion {𝓁} use itself, mono, ◌⨾◌
+from RattleSpecs.Proofs.SepDerived {𝓁} use on_left, on_right
 from RattleSpecs.Proofs.SepObtaining use obtain
 from RattleSpecs.Proofs.SepQuantifiers use choosing
 from RattleSpecs.Proofs.SepScript {𝓁} use begin, by, finish, have, ◌>>=◌, ◌>>◌
@@ -1094,6 +1098,68 @@ filter-impl-Pool-compact-returns g it =
       (compact.unique it.into_vec.result (joined parts) (sym it.into_vec.ensures.value ∙ full) ∙ packed)
 
 mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hidden⦄ where
+  -- A closed group has no spawn promise. It can only return a refusal.
+  pub group-impl-WorkerGroup-a-env-start-returns-then-closed* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
+      → needs.group-impl-WorkerGroup-a-env-start-returns-then-closed*-goal e
+  group-impl-WorkerGroup-a-env-start-returns-then-closed* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "empty", "tail" ]
+      have [ "known" ] [ "known", "closed" ] (observed_twice _)
+      finish [ "alive", "known", "result", "closed", "tail" ]
+          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns-then-closed*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt))
+              (mono itself (mono (observed_mono (λ _ facts. facts.1) ⨾ on_left _) itself)))));
+  }
+
+  -- Keep the actual promise returned by Builder. The closure captures
+  -- the job, label and index in its first three fields.
+  pub group-impl-WorkerGroup-a-env-start-spawn_scoped-started* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
+      → needs.group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-goal e
+  group-impl-WorkerGroup-a-env-start-spawn_scoped-started* e _ _ _ _ args _ = record {
+    kept = emp;
+    gives = λ _ _. by do
+      begin [ "alive", "known", "rest" ]
+      have [] [ "kept" ] itself
+      finish [ "alive", "rest", "kept" ] itself;
+    takes = λ _ _ _ _. by do
+      begin [ "alive", "known", "promise", "kept" ]
+      worker ← obtain "promise" itself
+      have [ "promise" ] [ "only", "promise" ] itself
+      let fields = right_of (left_of (right_of (right_of args)))
+      let captured : Ends → Callback e.generics.F.Value = λ ends. record {
+        work = e.generics.F.decode ends (left_of fields);
+        name = (str-RefStr-source S.declarations []).decode ends (left_of (right_of fields));
+        index = number_of (left_of (right_of (right_of fields)));
+      }
+      finish [ "alive", "only", "known", "promise" ]
+          (mono itself (choosing _ worker (mono (observed_mono λ _ only. (only, tt))
+            (choosing _ captured (mono (observed_mono λ _ known.
+              let ((facts, ties), _) = known in
+              cc only (ties.argument-2, ties.args-self, ties.args-work, facts.len-index.ensures.value))
+              itself)))));
+  }
+
+  -- Keep the same worker model across the match. On success the end of
+  -- the owned vector must be that worker, even if labels are identical.
+  pub group-impl-WorkerGroup-a-env-start-returns* :
+      (e : Entry needs.group-impl-WorkerGroup-a-env-start-subject)
+      → needs.group-impl-WorkerGroup-a-env-start-returns*-goal e
+  group-impl-WorkerGroup-a-env-start-returns* e _ h = record {
+    same_locals = refl;
+    steps = by do
+      begin [ "alive", "known", "result", "promise", "tail" ]
+      have [ "known" ] [ "known", "same" ] (observed_twice _)
+      have [ "same", "promise" ] [ "registration" ] itself
+      finish [ "alive", "known", "result", "registration", "tail" ]
+          (mono itself (choosing _ (needs.group-impl-WorkerGroup-a-env-start-returns*-after e h (record {})).0
+            (mono (observed_mono λ _ _. (refl, tt))
+              (mono itself (mono (choosing _ (left_of (right_of h.models))
+                (mono (observed_mono λ _ facts. facts.1) itself) ⨾ on_right _) itself)))));
+  }
+
   -- Choose the handle model supplied by ScopedJoinHandle::join and
   -- retain its actual outcome half under the same model.
   pub group-member-impl-JoinStep-env-collect-join* : (e : Entry needs.group-member-impl-JoinStep-env-collect-subject)

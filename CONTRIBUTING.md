@@ -148,9 +148,13 @@ with real handles, including under refused helper starts.
 
 A [dedicated group](src/group.rt) keeps its own scoped handles. A successful
 start preserves the full previous handle sequence and appends one handle.
-The callback receives the label and the corresponding index. A refusal or
-shutdown leaves no handles, closes the group and reports the previous
-handle count.
+The [registration contract](specs/Registration.antt) ties the appended
+handle to the standard library’s promise for the submitted callback, the
+group label and the previous handle count as its index. It compares the
+capture and arguments at the same borrow ends. The promise describes the
+callback’s result if it finishes. It leaves the stop flag’s identity open.
+Refusal and shutdown close the group, clear its handles and report the
+previous count.
 
 The shutdown loop adds the return value of `JoinStep::collect` for each
 handle. On return, that private helper proves both a count of one and the
@@ -164,8 +168,10 @@ combined set of outcomes open.
 [Group tests](tests/group.rt) check separate stop flags for equal labels
 and callback completion before drop returns. [Refusal tests](tests/group_refusal/run.sh)
 substitute the builder failure in a temporary source copy after zero or
-two real starts. The plain atomic model does not track signal identity or
-callback effects. Those observations are runtime checks.
+two real starts. In the two-start case another group with the same label
+stays active and starts a further worker after the refusal. Signal
+addresses, capture drops and callback effects are runtime observations.
+The plain atomic model cannot distinguish the two flags.
 
 ### How the declarations are counted
 

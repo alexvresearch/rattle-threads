@@ -1,0 +1,42 @@
+from Prim.Native.Nat use ℕ
+from Rattle.std.specs.Concurrency.Thread use Handle, handle_of, promises
+from RattleGenerated.Prelude use Err, Ok, Result
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Formula use Formula, feither, ◌⋆◌
+from RattleOwnership.Formula.Binders use fobservation, fsome
+from RattleOwnership.Model use Model
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use Lift
+from std.Path use ◌≡◌
+
+pub record Callback (F : Type 0) : Type 0 where
+  pub work : F
+  pub name : RefValue (List ℕ)
+  pub index : ℕ
+
+abbrev pub empty : List Handle
+empty = []
+
+abbrev pub appended : List Handle → Handle → List Handle
+appended workers worker = workers ++ [ worker ]
+
+-- A callback may capture mutable borrows. Compare the capture and the
+-- caller's values at the same borrow ends as the scoped thread's promise.
+abbrev pub pending {𝓁} : {F : Type 0} → (Ends → Callback F) → (Callback F → Type 0)
+    → Model → Formula {𝓁}
+pending {F} expected post worker =
+    fsome (Ends → Callback F) λ actual.
+      fobservation (λ ends. actual ends ≡ expected ends)
+      ⋆ promises (handle_of worker) (λ ends _. Lift {𝓁, 𝓁} (Lift {0, 𝓁} (post (actual ends))))
+
+-- A closed group refuses without spawning. After a builder call, a
+-- successful result must append the very handle carrying this promise.
+abbrev pub registered {𝓁} : {F : Type 0} → Result ℕ ℕ → (before after : Ends → List Handle)
+    → (Ends → Callback F) → (Callback F → Type 0) → Formula {𝓁}
+registered result before after expected post =
+    feither (fobservation (λ _. (count : ℕ) × (result ≡ Err count)))
+      (fsome Model λ worker.
+        fobservation (λ ends. (index : ℕ) → result ≡ Ok index →
+          after ends ≡ appended (before ends) (handle_of worker))
+        ⋆ pending expected post worker)

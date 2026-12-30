@@ -2,11 +2,12 @@
 // handle to this group. Only this group takes those handles for joining.
 ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
 ghost { from Rattle.core.specs.Sequences.Search use HasAny };
-ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { use RattleGenerated.Prelude as variants };
+ghost { from RattleOwnership.References use decode_mut };
+ghost { from Rattle.threads.specs.Registration use appended, empty, registered };
 ghost { from native.Bool use eqb };
 ghost { from native.List use length };
-ghost { from std.Bool use false, true };
-ghost { from std.List use [], ◌++◌ };
+ghost { use std.Bool as bools };
 ghost { from std.Path use ◌≡◌ };
 
 use std::sync::Arc;
@@ -31,17 +32,17 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
     #[never_panics]
     pub fn new(scope: &'a Scope<'env>, name: &'env str) -> Option<Self>
         ensures valid {
-            (group : _) → result ≡ Some group →
+            (group : _) → result ≡ variants.Some group →
             (0 < length name.now) × (length name.now ≤ 63)
             × (HasAny (λ byte. eqb byte 0) name.now → ⊥)
         }
         ensures rejected {
-            result ≡ None → 0 < length name.now → length name.now ≤ 63 →
+            result ≡ variants.None → 0 < length name.now → length name.now ≤ 63 →
             HasAny (λ byte. eqb byte 0) name.now
         }
         ensures initial {
-            (group : _) → result ≡ Some group →
-            (group.name ≡ name) × (group.workers ≡ []) × (group.closed ≡ false)
+            (group : _) → result ≡ variants.Some group →
+            (group.name ≡ name) × (group.workers ≡ empty) × (group.closed ≡ bools.false)
         }
     {
         if name.len() == 0 || name.len() > 63 || name.as_bytes().contains(&0u8) {
@@ -73,14 +74,22 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         requires drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         ensures label { self.new.name ≡ self.old.name }
         ensures started {
-            (index : _) → result ≡ Ok index →
-            (self.old.closed ≡ false) × (self.new.closed ≡ false)
+            (index : _) → result ≡ variants.Ok index →
+            (self.old.closed ≡ bools.false) × (self.new.closed ≡ bools.false)
             × (index ≡ length self.old.workers)
-            × ((handle : _) × (self.new.workers ≡ self.old.workers ++ [ handle ]))
+            × ((handle : _) × (self.new.workers ≡ appended self.old.workers handle))
         }
         ensures refused {
-            (count : _) → result ≡ Err count →
-            (count ≡ length self.old.workers) × (self.new.workers ≡ []) × (self.new.closed ≡ true)
+            (count : _) → result ≡ variants.Err count →
+            (count ≡ length self.old.workers) × (self.new.workers ≡ empty) × (self.new.closed ≡ bools.true)
+        }
+        ensures* {
+            registered {F = F} result
+                (λ ends. (decode_mut Self-source.decode ends self-model).old.workers)
+                (λ ends. (decode_mut Self-source.decode ends self-model).new.workers)
+                (λ ends. let group = (decode_mut Self-source.decode ends self-model).old in
+                    record { work = F-decode ends work-model; name = group.name; index = length group.workers })
+                (λ job. (signal : _) × F-FnOnce.post job.work (job.name, job.index, signal) tt)
         }
     {
         if self.closed {
@@ -115,7 +124,7 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
     #[never_panics]
     pub fn shutdown(&mut self) -> usize
         ensures count { result ≡ length self.old.workers }
-        ensures drained { (self.new.workers ≡ []) × (self.new.closed ≡ true) }
+        ensures drained { (self.new.workers ≡ empty) × (self.new.closed ≡ bools.true) }
         ensures label { self.new.name ≡ self.old.name }
     {
         self.closed = true;

@@ -1,3 +1,4 @@
+use std::sync::Barrier;
 use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
 use std::thread;
 use threads::WorkerGroup;
@@ -12,29 +13,77 @@ impl<'a> Drop for Ticket<'a> {
 
 fn main() {
     for limit in [0usize, 2] {
-        let drops = AtomicUsize::new(0);
+        let drops: Vec<_> = (0..limit + 1).map(|_| AtomicUsize::new(0)).collect();
+        let peer_drops = AtomicUsize::new(0);
         let done = AtomicUsize::new(0);
+        let ready = Barrier::new(2);
+        let peer_flag = AtomicUsize::new(0);
+        let group_flag = AtomicUsize::new(0);
         thread::scope(|scope| {
+            // The fixture refuses index two. Keep a second group with that
+            // same label alive while the first group's workers are joined.
+            let mut peer = WorkerGroup::new(scope, "two").unwrap();
+            let peer_ticket = Ticket(&peer_drops);
+            let peer_flag = &peer_flag;
+            let ready = &ready;
+            assert_eq!(peer.start(move |name, index, stop| {
+                assert_eq!(name, "two");
+                assert_eq!(index, 0);
+                assert!(!stop.load(Acquire));
+                peer_flag.store(std::ptr::from_ref(stop).addr(), Relaxed);
+                ready.wait();
+                while !stop.load(Acquire) { std::hint::spin_loop(); }
+                drop(peer_ticket);
+            }), Ok(0));
+            ready.wait();
+
             let mut group = WorkerGroup::new(scope, if limit == 0 { "zero" } else { "two" }).unwrap();
             for i in 0..=limit {
-                let ticket = Ticket(&drops);
+                let ticket = Ticket(&drops[i]);
                 let done = &done;
-                let result = group.start(move |_, index, stop| {
+                let group_flag = &group_flag;
+                let result = group.start(move |name, index, stop| {
+                    assert!(i < limit);
+                    assert_eq!(name, "two");
                     assert_eq!(index, i);
+                    assert!(!stop.load(Acquire));
+                    let address = std::ptr::from_ref(stop).addr();
+                    assert!(address != peer_flag.load(Relaxed));
+                    if index == 0 {
+                        group_flag.store(address, Relaxed);
+                    } else {
+                        assert_eq!(address, group_flag.load(Relaxed));
+                    }
+                    ready.wait();
                     while !stop.load(Acquire) { std::hint::spin_loop(); }
                     done.fetch_add(1, Relaxed);
                     drop(ticket);
                 });
                 if i < limit {
                     assert_eq!(result, Ok(i));
+                    // Enter each callback before attempting the next start.
+                    ready.wait();
+                    assert_eq!(done.load(Relaxed), 0);
                 } else {
                     assert_eq!(result, Err(limit));
                 }
             }
             assert_eq!(done.load(Relaxed), limit);
-            assert_eq!(drops.load(Relaxed), limit + 1);
+            for count in &drops { assert_eq!(count.load(Relaxed), 1); }
             assert_eq!(group.shutdown(), 0);
             assert_eq!(group.start(|_, _, _| panic!("restarted")), Err(0));
+            drop(group);
+
+            assert_eq!(peer.start(move |_, index, stop| {
+                assert_eq!(index, 1);
+                assert_eq!(std::ptr::from_ref(stop).addr(), peer_flag.load(Relaxed));
+                assert!(!stop.load(Acquire));
+                ready.wait();
+            }), Ok(1));
+            ready.wait();
+            assert_eq!(peer_drops.load(Relaxed), 0);
+            drop(peer);
+            assert_eq!(peer_drops.load(Relaxed), 1);
         });
     }
     println!("refused starts drain earlier workers and drop all captures");

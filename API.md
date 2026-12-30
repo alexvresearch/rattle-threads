@@ -61,9 +61,11 @@ drop values captured by the callback before earlier workers get the stop
 signal. Their destructors must be able to finish without waiting for those
 workers. The enclosing standard scope manages thread teardown.
 
-The shutdown contract covers the count and the final group state. Each
-private join step proves completion of its own callback when it returns.
-The public result carries no per-worker completion tokens. A successful
+On success, the [start contract](specs/Registration.antt) ties the new
+handle to its callback, label and index. The shutdown contract covers
+the count and the final group state. Each private join step proves
+completion of its own callback when it returns. The public shutdown
+result carries no per-worker completion tokens. A successful
 join does not guarantee that thread-local destructors have finished.
 
 ## Loops

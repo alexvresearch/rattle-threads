@@ -1,21 +1,24 @@
-from RattleGenerated.Prelude use None, Ok, Result, Some, ThisTarget
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.given {𝓁} as goal
 from Rattle.threads.crate.contracts {𝓁} use group-member-impl-JoinStep-env-collect-contract
+from Rattle.threads.contracts {𝓁} use group-WorkerGroup-source, group-impl-WorkerGroup-a-env-start-contract
+from Rattle.threads.specs.Registration use pending
 from Rattle.threads.crate.given {𝓁} use group-member-impl-JoinStep-env-collect-given
 from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
 from Rattle.std.specs.Concurrency.Thread use fulfills, handle_of
 from RattleChecker.Starred {𝓁} use RestAfterCall
 from RattleLanguage.Types use Declarations
 from RattleOwnership.Formula.Binders use fsome
-from RattleOwnership.Model use Model
+from RattleOwnership.Model use Model, left_of, right_of
+from RattleOwnership.References use mut_now
 from Rattle.threads_loops.specs use joined
 from Rattle.threads.specs use matches, selected, FirstError, First, kept, Chunks, Fold, Weighted, cost, progress, suffix, threshold
 from Rattle.threads_crew.contracts use scope-Handle-read-Hidden, scope-Handle-kept_invariants-Hidden
 from Rattle.threads_pieces.specs use Every, Paired
-from Prim.Native.Nat use min, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length
-from std.List use List, [], map, ◌++◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Path use ◌≡◌
 
 -- The unconsumed answers still follow a prefix of successes in input order.
@@ -276,6 +279,31 @@ filter-place g = record {
     done : now.rest.new ≡ map Some now.value-iterator → now.args.output.new ≡ map Some now.args.values;
   };
 }
+
+abbrev pub group-impl-WorkerGroup-a-env-start :
+    ⦃hidden : Hidden⦄ → (g : _) → goal.group-impl-WorkerGroup-a-env-start-given {0} g
+group-impl-WorkerGroup-a-env-start g = record {
+  returns-then-closed*-requires = λ now. (count : ℕ) × (now.result ≡ Err count);
+  spawn_scoped-started*-ensures = λ now.
+    (worker : _) → now.result ≡ Ok worker → worker ≡ handle_of now.rest;
+  returns*-requires = λ now.
+    (index : ℕ) → now.result ≡ Ok index →
+      now.args.self.new.workers ≡ now.args.self.old.workers ++ [ handle_of now.rest ];
+}
+
+abbrev pub group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest :
+    ⦃hidden : Hidden⦄ → ⦃D : Declarations⦄ → RestAfterCall group-impl-WorkerGroup-a-env-start-contract
+group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest ⦃hidden⦄ ⦃D⦄ g args worker =
+    let source = group-WorkerGroup-source D g.lifetime-a g.lifetime-env in
+    pending {F = g.F.Value}
+      (λ ends. let group = source.decode ends (mut_now (left_of args.models)) in
+        record {
+          work = g.F.decode ends (left_of (right_of args.models));
+          name = group.name;
+          index = length group.workers;
+        })
+      (λ job. (signal : _) × g.F-FnOnce.post job.work (job.name, job.index, signal) tt)
+      worker
 
 -- Every join consumes the next handle taken from this group. No worker
 -- can be skipped when the iterator reaches the end.
