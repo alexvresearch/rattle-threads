@@ -78,6 +78,7 @@ rounded [1000, 1900, 1000, 1400]
 | --- | --- |
 | [join_handles.rt](examples/join_handles.rt) (main, unreleased) | Collecting daily totals in order after a scope closes |
 | [jobs.rt](examples/jobs.rt) (main, unreleased) | Starting jobs without keeping handles, and knowing when all are done |
+| [apart](examples/apart/src/main.rt) (main, unreleased) | Two groups of threads with one label, stopped one at a time |
 | [scope.rt](examples/scope.rt) | Three jobs of different kinds that read one text |
 | [quickstart.rt](examples/quickstart.rt) | Two sums at once, each of which can fail |
 | [try_map.rt](examples/try_map.rt), [try_map_in_place.rt](examples/try_map_in_place.rt) | The first account that can't pay, and an update that happens in full or not at all |

@@ -21,8 +21,9 @@ It runs on x86-64 Linux.
 logical labels, cooperative shutdown and cleanup on start refusal. Shared
 pool budgets still apply only to the shared workers. OS naming and affinity
 remain outside this API. Explicit shutdown and refused starts account
-for [every original handle](specs/Joining.antt) on return. Stop flag
-identity and exposing the same outcomes through drop remain open.
+for [every original handle](specs/Joining.antt) on return. Each group of a
+scope has [its own number](examples/apart/src/lib.rt), and so does its stop
+flag. An ordinary drop joins the same workers but can't state their outcomes.
 
 `Pool::filter_owned` evaluates a predicate on the pool and moves matching
 items into a new vector on the caller. The output size comes from a count

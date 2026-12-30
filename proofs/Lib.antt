@@ -2,6 +2,8 @@ from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads.crate.needs {𝓁} as needs
 from Rattle.core.contracts {𝓁} use str-RefStr-source
+from Rattle.std.contracts {𝓁} use sync-arc-Arc-source
+from Rattle.threads.contracts {𝓁} use group-Stop-source
 from Rattle.threads.specs.Registration use Callback
 from Rattle.std.contracts {𝓁} use thread-scoped-handle-ScopedJoinHandle-read-Hidden as Hidden
 from RattleAssertions.Assertion {𝓁} use Resources, emp
@@ -1142,12 +1144,13 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ ⦃B : HasBuiltins⦄ ⦃hidden : Hi
         work = e.generics.F.decode ends (left_of fields);
         name = (str-RefStr-source S.declarations []).decode ends (left_of (right_of fields));
         index = number_of (left_of (right_of (right_of fields)));
+        group = ((sync-arc-Arc-source S.declarations (group-Stop-source S.declarations)).decode ends (left_of (right_of (right_of (right_of fields))))).group;
       }
       finish [ "alive", "only", "known", "promise" ]
           (mono itself (choosing _ worker (mono (observed_mono λ _ only. (only, tt))
             (choosing _ captured (mono (observed_mono λ _ known.
               let ((facts, ties), _) = known in
-              cc only (ties.argument-2, ties.args-self, ties.args-work, facts.len-index.ensures.value))
+              cc only (ties.argument-2, ties.args-self, ties.args-work, facts.len-index.ensures.value, facts.clone-stop.ensures.value))
               itself)))));
   }
 

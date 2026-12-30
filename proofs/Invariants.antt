@@ -308,8 +308,9 @@ group-impl-WorkerGroup-a-env-start-spawn_scoped-started*-rest ⦃hidden⦄ ⦃D�
           work = g.F.decode ends (left_of (right_of args.models));
           name = group.name;
           index = length group.workers;
+          group = group.stop.group;
         })
-      (λ job. (signal : _) × g.F-FnOnce.post job.work (job.name, job.index, signal) tt)
+      (λ job. (signal : _) × (signal.now.group ≡ job.group) × g.F-FnOnce.post job.work (job.name, job.index, signal) tt)
       worker
 
 abbrev pub group-impl-WorkerGroup-a-env-start-shutdown-refused*-rest :

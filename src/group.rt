@@ -1,6 +1,6 @@
 // Dedicated workers have no queue. A successful start adds one owned
 // handle to this group. Only this group takes those handles for joining.
-ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌^◌, ◌≤◌ };
 ghost { from Rattle.core.specs.Sequences.Search use HasAny };
 ghost { use RattleGenerated.Prelude as variants };
 ghost { from RattleOwnership.References use decode_mut };
@@ -11,28 +11,44 @@ ghost { from native.List use length };
 ghost { use std.Bool as bools };
 ghost { from std.Path use ◌≡◌ };
 
+use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Release};
 use std::thread::{Builder, Scope, ScopedJoinHandle};
 
 mod member;
 
-/// A named set of dedicated threads inside one standard thread scope.
+/// A named set of dedicated threads inside one standard thread scope, opened by `Groups`.
 /// Shutdown and drop both request a cooperative stop and join the group.
 pub struct WorkerGroup<'a, 'env> {
     scope: &'a Scope<'env>,
     name: &'env str,
-    stop: Arc<AtomicBool>,
+    stop: Arc<Stop>,
     workers: Vec<ScopedJoinHandle<'env, ()>>,
     closed: bool,
     ghost closed_empty: { closed ≡ bools.true → workers ≡ empty },
 }
 
-impl<'a, 'env> WorkerGroup<'a, 'env> {
-    /// Accept a logical group label of 1 to 63 UTF-8 bytes without NUL.
-    /// No thread is started until start is called.
+/// Opens named groups in one standard thread scope, each with its own number.
+#[derive(Drop)]
+pub struct Groups<'a, 'env> {
+    scope: &'a Scope<'env>,
+    opened: usize,
+}
+
+impl<'a, 'env> Groups<'a, 'env> {
     #[never_panics]
-    pub fn new(scope: &'a Scope<'env>, name: &'env str) -> Option<Self>
+    pub fn new(scope: &'a Scope<'env>) -> Self
+        ensures { result.opened ≡ 0 }
+    {
+        Groups { scope, opened: 0 }
+    }
+
+    /// Accept a logical group label of 1 to 63 UTF-8 bytes without NUL.
+    /// No thread is started until start is called. Labels can repeat, and
+    /// the number of each group is new.
+    #[never_panics]
+    pub fn open(&mut self, name: &'env str) -> Option<WorkerGroup<'a, 'env>>
         ensures valid {
             (group : _) → result ≡ variants.Some group →
             (0 < length name.now) × (length name.now ≤ 63)
@@ -40,23 +56,67 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         }
         ensures rejected {
             result ≡ variants.None → 0 < length name.now → length name.now ≤ 63 →
-            HasAny (λ byte. eqb byte 0) name.now
+            self.old.opened + 1 < 2 ^ 64 → HasAny (λ byte. eqb byte 0) name.now
+        }
+        ensures unchanged { result ≡ variants.None → self.new.opened ≡ self.old.opened }
+        ensures numbered {
+            (group : _) → result ≡ variants.Some group →
+            (group.stop.group ≡ self.old.opened) × (self.new.opened ≡ self.old.opened + 1)
         }
         ensures initial {
             (group : _) → result ≡ variants.Some group →
             (group.name ≡ name) × (group.workers ≡ empty) × (group.closed ≡ bools.false)
         }
     {
-        if name.len() == 0 || name.len() > 63 || name.as_bytes().contains(&0u8) {
+        if name.len() == 0 || name.len() > 63 || name.as_bytes().contains(&0u8) || self.opened == usize::MAX {
             return None;
         }
+        let group = self.opened;
+        self.opened += 1;
         Some(WorkerGroup {
-            scope,
+            scope: self.scope,
             name,
-            stop: Arc::new(AtomicBool::new(false)),
+            stop: Arc::new(Stop { group, flag: AtomicBool::new(false) }),
             workers: Vec::new(),
             closed: false,
         })
+    }
+}
+
+/// The stop flag of one group. Its workers read it as an `AtomicBool`.
+#[derive(Drop)]
+pub struct Stop {
+    /// The number of the group, which no other group of its `Groups` has.
+    group: usize,
+    flag: AtomicBool,
+}
+
+impl Stop {
+    /// The number of the group that this flag stops.
+    #[never_panics]
+    pub fn group(&self) -> usize
+        ensures { result ≡ self.now.group }
+    {
+        self.group
+    }
+}
+
+impl Deref for Stop {
+    type Target = AtomicBool;
+
+    #[never_panics]
+    fn deref(&self) -> &AtomicBool {
+        &self.flag
+    }
+}
+
+impl<'a, 'env> WorkerGroup<'a, 'env> {
+    /// The number that this group has among those of its `Groups`.
+    #[never_panics]
+    pub fn number(&self) -> usize
+        ensures { result ≡ self.now.stop.group }
+    {
+        self.stop.group
     }
 
     /// Start one dedicated worker with this group's label, its zero-based
@@ -66,15 +126,17 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
     #[never_panics]
     pub fn start<F>(&mut self, work: F) -> Result<usize, usize>
     where
-        F: Drop + FnOnce<0>(&'env str, usize, &AtomicBool) + Send + 'env,
+        F: Drop + FnOnce<0>(&'env str, usize, &Stop) + Send + 'env,
         requires accepts {
-            (signal : _) → F-FnOnce.pre work (self.old.name, length self.old.workers, signal)
+            (signal : _) → signal.now.group ≡ self.old.stop.group →
+            F-FnOnce.pre work (self.old.name, length self.old.workers, signal)
         }
         requires safe {
             (call : _) (it : _) (args : _) → F-FnOnce.call_once-allows call it args panic → ⊥
         }
         requires drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
         ensures label { self.new.name ≡ self.old.name }
+        ensures stops { self.new.stop ≡ self.old.stop }
         ensures started {
             (index : _) → result ≡ variants.Ok index →
             (self.old.closed ≡ bools.false) × (self.new.closed ≡ bools.false)
@@ -90,8 +152,10 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
                 (λ ends. (decode_mut Self-source.decode ends self-model).old.workers)
                 (λ ends. (decode_mut Self-source.decode ends self-model).new.workers)
                 (λ ends. let group = (decode_mut Self-source.decode ends self-model).old in
-                    record { work = F-decode ends work-model; name = group.name; index = length group.workers })
-                (λ job. (signal : _) × F-FnOnce.post job.work (job.name, job.index, signal) tt)
+                    record { work = F-decode ends work-model; name = group.name; index = length group.workers;
+                        group = group.stop.group })
+                (λ job. (signal : _) × (signal.now.group ≡ job.group)
+                    × F-FnOnce.post job.work (job.name, job.index, signal) tt)
         }
     {
         if self.closed {
@@ -101,11 +165,11 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         let index = self.workers.len();
         let stop = self.stop.clone();
         let callback = move ||
-            requires accepts { (signal : _) → F-FnOnce.pre work (name, index, signal) }
+            requires accepts { (signal : _) → signal.now.group ≡ stop.group → F-FnOnce.pre work (name, index, signal) }
             requires safe {
                 (call : _) (it : _) (args : _) → F-FnOnce.call_once-allows call it args panic → ⊥
             }
-            ensures { (signal : _) × F-FnOnce.post work (name, index, signal) tt }
+            ensures { (signal : _) × (signal.now.group ≡ stop.group) × F-FnOnce.post work (name, index, signal) tt }
             panics_only_if { ⊥ }
         {
             work(name, index, &stop);
@@ -130,6 +194,7 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         ensures count { result ≡ length self.old.workers }
         ensures drained { (self.new.workers ≡ empty) × (self.new.closed ≡ bools.true) }
         ensures label { self.new.name ≡ self.old.name }
+        ensures stops { self.new.stop ≡ self.old.stop }
         ensures* {
             joined (λ ends. (decode_mut Self-source.decode ends self-model).old.workers)
         }

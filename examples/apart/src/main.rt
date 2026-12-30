@@ -1,0 +1,27 @@
+use apart::pair;
+use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::thread;
+use threads::Groups;
+
+/// Two pumps have the same label. Stopping one leaves the other running.
+fn main() {
+    let stopped = [AtomicUsize::new(0), AtomicUsize::new(0)];
+    thread::scope(|scope| {
+        let mut groups = Groups::new(scope);
+        let (mut left, mut right) = pair(&mut groups, "pump").unwrap();
+        for group in [&mut left, &mut right] {
+            let stopped = &stopped;
+            assert_eq!(group.start(move |_, _, stop| {
+                while !stop.load(Acquire) { thread::yield_now(); }
+                stopped[stop.group()].fetch_add(1, Relaxed);
+            }), Ok(0));
+        }
+        assert_eq!((left.number(), right.number()), (0, 1));
+        assert_eq!(left.shutdown(), 1);
+        assert_eq!(stopped[0].load(Relaxed), 1);
+        assert_eq!(stopped[1].load(Relaxed), 0);
+        assert_eq!(right.shutdown(), 1);
+        assert_eq!(stopped[1].load(Relaxed), 1);
+    });
+    println!("two pumps stopped one at a time");
+}

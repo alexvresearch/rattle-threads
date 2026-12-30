@@ -41,13 +41,16 @@ shows how to validate an offset and count before changing any rows.
 Use [`WorkerGroup`](examples/group.rt) inside `std::thread::scope` for
 workers that must stay separate from the shared pool. Each successful
 start creates a dedicated thread for one callback. The group owns its
-handles and stop flag. Two groups with identical labels remain separate.
+handles and stop flag. Two groups with identical labels remain separate,
+and each has [its own number](examples/apart/src/lib.rt).
 There is no shared queue, automatic thread limit or promise of CPU affinity.
 
 | Call | Result |
 | --- | --- |
-| `WorkerGroup::new(scope, name)` | An empty group, or `None` if the name is empty, exceeds 63 UTF-8 bytes or contains NUL. The name is a callback label. The plain Rattle runtime ignores OS thread names. |
-| `group.start(work)` | `Ok(index)` for a new worker. The callback receives the label, its zero-based index and a borrowed stop flag. A refused start drops that callback, closes the group, signals earlier workers and returns `Err(number_joined)`. Starting on a closed group returns `Err(0)`. |
+| `Groups::new(scope)` | Opens groups in this scope and numbers them from zero. Make one for each scope. |
+| `groups.open(name)` | An empty `WorkerGroup`, or `None` if the name is empty, exceeds 63 UTF-8 bytes or contains NUL. The name is a callback label. The plain Rattle runtime ignores OS thread names. |
+| `group.start(work)` | `Ok(index)` for a new worker. The callback receives the label, its zero-based index and a borrowed `Stop`, which reads as an `AtomicBool`. A refused start drops that callback, closes the group, signals earlier workers and returns `Err(number_joined)`. Starting on a closed group returns `Err(0)`. |
+| `group.number()`, `stop.group()` | The number of the group, and of the group that a worker's flag stops. |
 | `group.shutdown()` | Closes the group, signals all its workers and waits for their callbacks. Returns the number joined, including those that had already finished. Repeated calls return zero. |
 
 A worker can borrow values that live through the enclosing scope. For

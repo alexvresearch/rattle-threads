@@ -1,0 +1,21 @@
+#![targets("x86_64-linux")]
+#![total]
+ghost { from RattleGenerated.Prelude use Some };
+ghost { from std.Path use ◌≡◌ };
+
+use threads::{Groups, WorkerGroup};
+
+/// Opens two groups with the same label. A flag that stops one can't be the flag of the other.
+#[partial]
+#[never_panics]
+pub fn pair<'a, 'env>(
+    groups: &mut Groups<'a, 'env>,
+    name: &'env str,
+) -> Option<(WorkerGroup<'a, 'env>, WorkerGroup<'a, 'env>)>
+    ensures apart { (both : _) → result ≡ Some both → both.0.stop.group ≡ both.1.stop.group → ⊥ }
+    ensures alike { (both : _) → result ≡ Some both → (both.0.name ≡ name) × (both.1.name ≡ name) }
+{
+    let first = groups.open(name)?;
+    let second = groups.open(name)?;
+    Some((first, second))
+}

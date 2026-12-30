@@ -22,7 +22,7 @@ mod weighted;
 mod zip;
 
 pub use discovery::Discovery;
-pub use group::WorkerGroup;
+pub use group::{Groups, Stop, WorkerGroup};
 pub use zip::LengthMismatch;
 pub use batch::join_handles;
 

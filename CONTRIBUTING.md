@@ -39,7 +39,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 69 `pub fn` definitions across the four library crates have proved postconditions.
+All 72 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -181,7 +181,16 @@ The [registration contract](specs/Registration.antt) ties the appended
 handle to the standard library’s promise for the submitted callback, the
 group label and the previous handle count as its index. It compares the
 capture and arguments at the same borrow ends. The promise describes the
-callback’s result if it finishes. It leaves the stop flag’s identity open.
+callback’s result if it finishes, for a stop flag with this group's number.
+
+[`Groups`](src/group.rt) is the only way to open a group. It counts up, so the
+number of each group is new among its own, whatever the labels. A started worker's
+flag carries that number, and neither starting nor shutting down replaces the flag.
+The [apart example](examples/apart/src/lib.rt) proves from this that two groups with
+one label have different flags. Two `Groups` count separately. What an atomic
+holds is invisible to contracts, so that a flag is set only by its own group
+follows from the source, where only `shutdown` stores to it, and from the tests.
+
 Refusal and shutdown close the group, clear its handles and report the
 previous count.
 
@@ -196,7 +205,7 @@ On return from shutdown, [the contract](specs/Joining.antt) carries the
 standard library's `fulfills` assertion for each original handle. It
 hides the result models. No result list is allocated at runtime.
 The public return value remains the number joined. The proof does not
-establish termination or distinguish stop flags. Drop calls shutdown
+establish termination. Drop calls shutdown
 without exposing those outcomes in its own contract.
 
 The [start proof](proofs/Lib.antt) carries the same outcomes through
@@ -213,24 +222,24 @@ substitute the builder failure in a temporary source copy after zero or
 two real starts. In the two-start case another group with the same label
 stays active and starts a further worker after the refusal. Signal
 addresses, capture drops and callback effects are runtime observations.
-The plain atomic model cannot distinguish the two flags.
 
 ### How the declarations are counted
 
-The four library source trees contain 140 function declarations. Tests and examples are separate.
+The four library source trees contain 144 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 69 | Explicit result or state postconditions |
+| Public definitions | 72 | Explicit result or state postconditions |
 | Private helpers with result or state contracts | 63 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
+| `Stop` as an `AtomicBool` | 1 | Lends the flag. A contract sees nothing in an atomic |
 
-In total, 134 declarations have an explicit `ensures` clause. This includes the trait declaration
-and the nonreturning worker. The other six are trait implementations. The destructor guarantees
+In total, 137 declarations have an explicit `ensures` clause. This includes the trait declaration
+and the nonreturning worker. The other seven are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
 Planning the work, the board operations under the lock, and the bounded spins before sleep

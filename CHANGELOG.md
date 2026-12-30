@@ -7,6 +7,7 @@
 - The closure given to `scope` can now take conditions about its own jobs, so generic code can start jobs in a scope and prove that they don't panic.
 - The [scoped job proof](CONTRIBUTING.md#proof-coverage) carries the claim and publication through a successful poll and preserves both records on a pending poll.
 
+- `Groups` opens [`WorkerGroup`s](examples/group.rt) and gives each its own number, which its workers' stop flag carries. This replaces `WorkerGroup::new`, which no release had.
 - `WorkerGroup` starts dedicated scoped threads with checked group labels. Shutdown, drop and start refusal request a cooperative stop and join earlier workers. A successful start links the new handle to the submitted callback, label and index. The [proof](CONTRIBUTING.md#dedicated-group-shutdown) covers every original handle when shutdown returns or a start returns `Err`.
 
 - [`Discovery`](examples/task_tree.rt) tracks pending, claimed and completed jobs for a scope owner and refuses to close while any registered work remains.

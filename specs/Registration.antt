@@ -15,6 +15,7 @@ pub record Callback (F : Type 0) : Type 0 where
   pub work : F
   pub name : RefValue (List ℕ)
   pub index : ℕ
+  pub group : ℕ
 
 abbrev pub empty : List Handle
 empty = []
