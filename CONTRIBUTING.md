@@ -92,6 +92,13 @@ The runner records its own claim and publication as contract snapshots. On norma
 return a successful claim has a published answer and a lost claim has none from that
 runner. This does not count publications across runners or prove worker progress.
 
+For `together` with a budget above one, the caller offers exactly one fewer helper
+than the budget, even when the system refuses worker starts. The proof counts entries
+added under the board lock. At close, the helpers returned to the caller and the
+entries left on the board account for every entry present when the lock was acquired.
+Workers may have taken entries between those operations. [Refusal tests](tests/refusal/main.rt)
+check callback counts and unjoined jobs at runtime.
+
 The board reserves one thread only while below the requested count. A failed start subtracts
 one from the current count, down to zero. The proof of `staff` distinguishes the count observed
 at success from the count before a failed reservation. The spin checks its last observation

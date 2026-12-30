@@ -11,6 +11,7 @@
 ghost { use Rattle.threads_crew.specs as specs };
 ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌+◌, ◌-◌, ◌%◌, ◌^◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from native.List use length };
 ghost { from std.List use [], ◌++◌, ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
 
@@ -50,7 +51,7 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
             panics_only_if { ⊥ }
         {
             let mut helpers = Vec::with_capacity(count);
-            for _ in 0..count {
+            for ticket in 0..count {
                 let help = scope.defer_without_panics(
                     move ||
                         requires accepts { F-Fn.pre work.now tt }
@@ -66,7 +67,7 @@ pub fn together<F: Fn() + Sync>(threads: usize, work: &F)
             }
 
             let mut board = BOARD.lock();
-            let id = board.open(helpers);
+            let id = board.open(helpers, count);
             let looking = board.looking;
             board.unlock();
             wake(count.saturating_sub(looking));
@@ -194,7 +195,9 @@ impl Board {
     }
 
     /// Puts the helpers on offer. The answer names them for `close`.
-    fn open(&mut self, helpers: Vec<Helper>) -> u64
+    fn open(&mut self, helpers: Vec<Helper>, expected: usize) -> u64
+        requires batch { length helpers ≡ expected }
+        ensures admitted { length self.new.offers ≡ length self.old.offers + expected }
         ensures id { result ≡ self.old.next_id }
         ensures next { self.new.next_id ≡ (self.old.next_id + 1) % 2 ^ 64 }
         ensures offers { self.new.offers ≡ self.old.offers ++ specs.offered result helpers }
@@ -219,6 +222,7 @@ impl Board {
     /// Takes back the helpers of one call that no thread has taken.
     fn close(&mut self, id: u64) -> Vec<Helper>
         ensures split { specs.Closed id self.old.offers result self.new.offers }
+        ensures accounted { length result + length self.new.offers ≡ length self.old.offers }
         ensures rest { (self.new.next_id ≡ self.old.next_id) × (self.new.looking ≡ self.old.looking) × (self.new.threads ≡ self.old.threads) }
     {
         let mut found = Vec::new();

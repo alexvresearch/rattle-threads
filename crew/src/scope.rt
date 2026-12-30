@@ -24,7 +24,7 @@ where
     requires never_panics { (call : _) (it : _) (scope : _) → F-FnOnce.call_once-allows call it scope panic → ⊥ }
     ensures { (scope : _) × F-FnOnce.post work scope result }
 {
-    let id = BOARD.lock().open(Vec::new());
+    let id = BOARD.lock().open(Vec::new(), 0);
     thread::scope(
         move |inner|
             requires accepts { (scope : _) → F-FnOnce.pre work scope }

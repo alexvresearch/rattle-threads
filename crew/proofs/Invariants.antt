@@ -3,8 +3,19 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.given {𝓁} as goal
 use Rattle.threads_crew.specs as specs
 from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
+
+abbrev pub together-closure-2-FnOnce-call_once :
+    (g : _) → goal.together-closure-2-FnOnce-call_once-given {0} g
+together-closure-2-FnOnce-call_once g = record {
+  loop-ticket = λ now. record {
+    bound : now.ticket ≤ now.args.self.count;
+    batch : length now.helpers ≡ now.ticket;
+  };
+  loop-helper = λ _. Unit {0};
+}
 
 abbrev pub impl-Board-open : goal.impl-Board-open-given {0}
 impl-Board-open = record {

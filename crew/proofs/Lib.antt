@@ -1,13 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_crew.crate.needs {𝓁} as needs
-from Prim.Native.Nat use suc, zero, ℕ, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
 from Rattle.std.contracts use
     sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
 from Rattle.threads_crew.specs use Attempts, Closed, Delivery, offered
 from Rattle.threads_crew.types use Helper, Offer
 from RattleGenerated.Prelude use None, Option, Some
-from native.List use get_elem?, length, take
+from native.List use get_elem?, length, length-append, take
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -35,6 +35,20 @@ impl-Board-open-returns-clause-offers it =
     ap (λ now. now.offers) it.end-self ∙ sym (append-nil it.loop-helper.self-offers)
       ∙ sym (ap (λ now. it.loop-helper.self-offers ++ offered it.args.self.old.next_id now) none)
       ∙ it.loop-helper.invariant.offers
+
+-- A helper contributes exactly one entry to the board.
+offered-size : (id : ℕ) (helpers : List Helper) → length (offered id helpers) ≡ length helpers
+offered-size id [] = refl
+offered-size id (helper ∷ rest) = ap suc (offered-size id rest)
+
+pub impl-Board-open-returns-clause-admitted : needs.impl-Board-open-returns-clause-admitted-goal
+impl-Board-open-returns-clause-admitted it =
+    let old = it.args.self.old.offers in
+    let id = it.args.self.old.next_id in
+    let helpers = it.args.helpers in
+    ap length (impl-Board-open-returns-clause-offers it)
+      ∙ length-append old (offered id helpers)
+      ∙ ap (λ n. length old + n) (offered-size id helpers ∙ it.requires.batch)
 
 push-move : {A : Type 0} (items pushed : List A) (item : A) (more : List A)
     → pushed ≡ items ++ [ item ] → pushed ++ more ≡ items ++ (item ∷ more)
@@ -74,6 +88,21 @@ impl-Board-close-returns-clause-split it =
         (append-nil it.loop-offer.others ∙ sym (ap (λ now. now.offers) it.end-self))
         (it.loop-offer.invariant.split [] []
           (subst (λ now. Closed id now [] []) (sym none) (refl, refl))))
+
+-- Closing a call partitions the entries present at that lock acquisition.
+closed-size : (id : ℕ) (offers : List Offer) (found : List Helper) (left : List Offer)
+    → Closed id offers found left → length found + length left ≡ length offers
+closed-size id [] found left (none, empty) =
+    omega only (ap length none, ap length empty)
+closed-size id (entry ∷ rest) found left (inl (_, more, same, tail)) =
+    omega only (ap length same, closed-size id rest more left tail)
+closed-size id (entry ∷ rest) found left (inr (_, more, same, tail)) =
+    omega only (ap length same, closed-size id rest found more tail)
+
+pub impl-Board-close-returns-clause-accounted : needs.impl-Board-close-returns-clause-accounted-goal
+impl-Board-close-returns-clause-accounted it =
+    closed-size it.args.id it.args.self.old.offers _ it.args.self.new.offers
+      (impl-Board-close-returns-clause-split it)
 
 -- The last item goes back after the others.
 last-at : {A : Type 0} (items : List A) (n : ℕ) (item : A)

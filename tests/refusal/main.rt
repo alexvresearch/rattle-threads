@@ -4,6 +4,19 @@ use std::thread;
 use threads::{Pool, join_handles};
 
 fn invoice(pool: &Pool, tag: usize) {
+    // Refusing workers must not reduce the number of callbacks or lose
+    // jobs whose handles were dropped before the scope closed.
+    let participants = AtomicUsize::new(0);
+    pool.together(|| { participants.fetch_add(1, Relaxed); });
+    assert_eq!(participants.load(Relaxed), pool.threads());
+    let abandoned: Vec<_> = (0usize..7).map(|_| AtomicUsize::new(0)).collect();
+    pool.scope(|scope| {
+        for count in &abandoned {
+            drop(scope.spawn(move || { count.fetch_add(1, Relaxed); }));
+        }
+    });
+    for count in &abandoned { assert_eq!(count.load(Relaxed), 1); }
+
     let prices = [12usize, 18, 30, 14];
     let calls = AtomicUsize::new(0);
     let amounts = pool.scope(|scope| {
