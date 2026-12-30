@@ -1,0 +1,145 @@
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use threads::{Discovery, Pool};
+
+// Each returned ticket belongs to a particular node, even when its
+// handle is dropped without ever taking an answer.
+struct Ticket<'a> {
+    node: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Ticket<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Relaxed);
+    }
+}
+
+fn tree(pool: &Pool, depth: usize, width: usize) -> usize {
+    // A single spine, with a fan of leaves at the bottom.
+    let size = depth + width;
+    let calls: Vec<_> = (0..size).map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = (0..size).map(|_| AtomicUsize::new(0)).collect();
+    let abandoned = AtomicUsize::new(0);
+    let mut seen = vec![false; size];
+    let mut tracking = Discovery::new(size, 0).unwrap();
+    let mut pending = vec![0usize];
+    pool.scope(|owner| {
+        while !pending.is_empty() {
+            let mut jobs = Vec::new();
+            for _ in 0..pool.threads() {
+                let Some(node) = pending.pop() else { break; };
+                assert!(tracking.claim(node));
+                assert!(!tracking.claim(node));
+                let count = &calls[node];
+                let released = &drops[node];
+                let job = owner.spawn(move || {
+                    count.fetch_add(1, Relaxed);
+                    let children = if node + 1 < depth {
+                        node + 1..node + 2
+                    } else if node + 1 == depth {
+                        depth..size
+                    } else {
+                        size..size
+                    };
+                    (Ticket { node, drops: released }, children)
+                });
+                jobs.push((node, job));
+            }
+            assert!(!tracking.try_close());
+            jobs.reverse();
+            for (expected, job) in jobs {
+                let (ticket, children) = job.join();
+                assert_eq!(ticket.node, expected);
+                assert!(!seen[expected]);
+                seen[expected] = true;
+                assert_eq!(drops[expected].load(Relaxed), 0);
+                drop(ticket);
+                for child in children {
+                    assert!(tracking.discover(expected, child));
+                    pending.push(child);
+                    assert!(!tracking.discover(expected, child));
+                }
+                assert!(tracking.complete(expected));
+                assert!(!tracking.complete(expected));
+            }
+        }
+        assert!(tracking.try_close());
+        drop(owner.spawn(|| Ticket { node: size, drops: &abandoned }));
+    });
+    // The inner scope has closed. The enclosing job has yet to publish.
+    assert_eq!(abandoned.load(Relaxed), 1);
+    for node in 0..size {
+        assert!(seen[node]);
+        assert_eq!(calls[node].load(Relaxed), 1);
+        assert_eq!(drops[node].load(Relaxed), 1);
+    }
+    size
+}
+
+fn transitions() {
+    assert!(Discovery::new(0, 0).is_none());
+    assert!(Discovery::new(2, 2).is_none());
+    assert!(Discovery::new(2, usize::MAX).is_none());
+    let mut tracking = Discovery::new(5, 2).unwrap();
+    assert!(!tracking.try_close());
+    assert!(!tracking.claim(usize::MAX));
+    assert!(!tracking.claim(3));
+    assert!(!tracking.complete(2));
+    assert!(!tracking.discover(2, 3));
+    assert!(tracking.claim(2));
+    assert!(!tracking.try_close());
+    assert!(!tracking.discover(usize::MAX, 3));
+    assert!(!tracking.discover(2, 5));
+    assert!(!tracking.discover(2, 2));
+    assert!(tracking.discover(2, 3));
+    assert!(tracking.discover(2, 4));
+    assert!(tracking.complete(2));
+    assert!(!tracking.discover(2, 1));
+    assert!(!tracking.try_close());
+    assert!(tracking.claim(3));
+    assert!(tracking.claim(4));
+    assert!(!tracking.discover(3, 2));
+    assert!(tracking.discover(3, 1));
+    assert!(!tracking.discover(4, 1));
+    assert!(tracking.claim(1));
+    assert!(tracking.complete(1));
+    assert!(tracking.complete(4));
+    assert!(!tracking.try_close());
+    assert!(tracking.complete(3));
+    // ID 0 was never reachable.
+    assert!(tracking.try_close());
+    assert!(tracking.try_close());
+    assert!(!tracking.discover(3, 0));
+    assert!(!tracking.claim(1));
+    assert!(!tracking.complete(usize::MAX));
+}
+
+fn main() {
+    transitions();
+    // In the refusal fixture the first large budget gets no helper,
+    // the smaller one starts a helper and the last large one keeps it.
+    for budget in [1usize, 3, 2, 3] {
+        let pool = Pool::new(budget);
+        let finished = AtomicUsize::new(0);
+        let mut late = pool.scope(|outer| {
+            let mut roots = Vec::new();
+            for (depth, width) in [(1usize, 0usize), (4, 31), (256, 7)] {
+                let pool = &pool;
+                let done = &finished;
+                roots.push(outer.spawn(move || {
+                    let nodes = tree(pool, depth, width);
+                    done.fetch_add(1, Relaxed);
+                    (depth, nodes)
+                }));
+            }
+            roots
+        });
+        assert_eq!(finished.load(Relaxed), 3);
+        for expected in [(256usize, 263usize), (4, 35), (1, 1)] {
+            let Ok(answer) = late.pop().unwrap().try_join() else { panic!("unfinished root"); };
+            assert_eq!(answer, expected);
+        }
+        assert!(late.is_empty());
+    }
+    println!("nested trees complete, each node answered and dropped once");
+}

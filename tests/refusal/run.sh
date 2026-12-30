@@ -11,6 +11,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/tests"
 cp run toolchain.sh "$stage/"
 cp -R tests/refusal "$stage/tests/"
+cp tests/task_tree.rt "$stage/tests/"
 for crate in crew pieces loops; do
     mkdir "$stage/$crate"
     cp -R "$crate/src" "$stage/$crate/"
@@ -36,3 +37,10 @@ at_least 1 'refused at 0 of 2'
 at_least 1 'refused at 1 of 2'
 test "$(grep -c '^started' actual)" -eq 1
 grep -qx 'all invoices match serial execution' actual
+
+# Run in a fresh process so the deep tree sees both kinds of refusal.
+./run tests/task_tree.rt > actual
+at_least 1 'refused at 0 of 2'
+at_least 1 'refused at 1 of 2'
+test "$(grep -c '^started' actual)" -eq 1
+grep -x 'nested trees complete, each node answered and dropped once' actual

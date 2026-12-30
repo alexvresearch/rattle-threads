@@ -195,6 +195,10 @@ Except for `each_chunk`, a width of zero means one.
 | `handle.join_with(caller)` (main, unreleased) | Runs `caller()` here, then collects the job. Returns `(job_result, caller_result)`. |
 | `together(work)` | Calls `work()` `threads()` times in all, on as many threads as come. |
 
+Only the scope owner submits jobs through its mutable reference.
+Jobs can return child IDs for the owner to submit or open a fresh scope.
+See [jobs that discover more jobs](docs/README.md#jobs-that-discover-more-jobs).
+
 A handle can also be joined after its scope. Its type is `Handle<Answer<F, T>>`, where `F` is
 the closure, so leave the type out.
 
@@ -212,6 +216,27 @@ bound. The closure runs even when the job is ready. If the job is still
 pending afterwards, the caller runs it or waits for the worker that took it.
 Keep the two tasks independent. With a budget of one, `spawn` completes
 before the caller's closure starts.
+
+### Discovery (main, unreleased)
+
+Use [`threads::Discovery`](examples/task_tree.rt) to check the IDs in a
+single owner's queue. Each ID can move from unseen to pending, claimed
+and complete, in that order. Methods that return `false` leave the
+tracker unchanged.
+
+| Call | Result |
+| --- | --- |
+| `Discovery::new(limit, root)` | `Some` with just the root pending if `root < limit`, otherwise `None`. |
+| `claim(id)` | Marks a pending job claimed. Submit it only on success. |
+| `discover(parent, child)` | Registers an unseen child of a claimed parent. Queue the child only on success. |
+| `complete(id)` | Retires a claimed job. Call after joining it and registering its children. |
+| `try_close()` | Returns `false` while any pending or claimed job remains. Otherwise seals the tracker and returns `true`, including on subsequent calls. |
+
+Invalid IDs, repeated transitions and registrations after close return
+`false`. The tracker uses one byte per possible ID plus fixed overhead.
+Creation and close take at most linear time in the limit. Individual
+job transitions take constant time. The tracker does no scheduling,
+joining or waiting. The owner must associate each ID with the right job.
 
 ## Errors
 

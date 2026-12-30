@@ -1,0 +1,101 @@
+// One slot per possible job ID. The only path is unseen (0), pending (1),
+// claimed (2), complete (3). The owner chooses the order of pending IDs.
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Sequences.Slice use HasAt };
+ghost { from Rattle.threads.specs.Lifecycle use Advance, Busy };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from native.List use length, replicate, set };
+ghost { from std.Bool use false, true };
+ghost { from std.Path use ◌≡◌ };
+
+/// Track one finite search in the scope owner. Workers return child IDs
+/// through handles. Only a claimed parent can register a new child.
+#[derive(Drop)]
+pub struct Discovery {
+    states: Vec<u8>,
+    closed: bool,
+}
+
+impl Discovery {
+    /// Start with just the root pending. Reject IDs outside 0..limit.
+    #[never_panics]
+    pub fn new(limit: usize, root: usize) -> Option<Self>
+        ensures invalid { result ≡ None → limit ≤ root }
+        ensures ready {
+            (it : _) → result ≡ Some it → (root < limit) × (it.closed ≡ false)
+            × (length it.states ≡ limit) × (it.states ≡ set (replicate limit 0) root 1)
+        }
+    {
+        if root >= limit {
+            return None;
+        }
+        let mut states = vec![0u8; limit];
+        states[root] = 1;
+        Some(Discovery { states, closed: false })
+    }
+
+    /// Mark a pending ID as claimed before submitting its job.
+    #[never_panics]
+    pub fn claim(&mut self, id: usize) -> bool
+        ensures step { Advance self.old.states self.new.states self.old.closed id 1 2 result }
+        ensures same { self.new.closed ≡ self.old.closed }
+    {
+        self.advance(id, 1, 2)
+    }
+
+    /// Register an unseen child while its parent is still claimed.
+    /// Add the child to the owner's queue only on success.
+    #[never_panics]
+    pub fn discover(&mut self, parent: usize, child: usize) -> bool
+        ensures parent_live {
+            result ≡ true → (parent < length self.old.states) × HasAt self.old.states parent 2
+        }
+        ensures admitted {
+            parent < length self.old.states → HasAt self.old.states parent 2 →
+            Advance self.old.states self.new.states self.old.closed child 0 1 result
+        }
+        ensures unchanged { result ≡ false → self.new.states ≡ self.old.states }
+        ensures same { self.new.closed ≡ self.old.closed }
+    {
+        if parent >= self.states.len() || self.states[parent] != 2 {
+            return false;
+        }
+        self.advance(child, 0, 1)
+    }
+
+    /// After joining the job and registering its children, retire its ID.
+    #[never_panics]
+    pub fn complete(&mut self, id: usize) -> bool
+        ensures step { Advance self.old.states self.new.states self.old.closed id 2 3 result }
+        ensures same { self.new.closed ≡ self.old.closed }
+    {
+        self.advance(id, 2, 3)
+    }
+
+    /// Seal registration only if there are no pending or claimed jobs.
+    /// Repeating a successful close succeeds again.
+    #[never_panics]
+    pub fn try_close(&mut self) -> bool
+        ensures success { result ≡ true → (self.new.closed ≡ true) × (Busy self.old.states → ⊥) }
+        ensures refused { result ≡ false → (self.new.closed ≡ self.old.closed) × Busy self.old.states }
+        ensures same { self.new.states ≡ self.old.states }
+    {
+        if self.states.contains(&1u8) || self.states.contains(&2u8) {
+            return false;
+        }
+        self.closed = true;
+        true
+    }
+
+    #[never_panics]
+    fn advance(&mut self, id: usize, old: u8, next: u8) -> bool
+        ensures step { Advance self.old.states self.new.states self.old.closed id old next result }
+        ensures same { self.new.closed ≡ self.old.closed }
+    {
+        if self.closed || id >= self.states.len() || self.states[id] != old {
+            return false;
+        }
+        self.states[id] = next;
+        true
+    }
+}

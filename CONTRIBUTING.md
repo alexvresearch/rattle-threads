@@ -38,7 +38,7 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 60 `pub fn` definitions across the four library crates have proved postconditions.
+All 65 `pub fn` definitions across the four library crates have proved postconditions.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -125,6 +125,15 @@ at success from the count before a failed reservation. The spin checks its last 
 against the requested count, and `wake` counts notifications sent. These counts say nothing
 about when another thread runs.
 
+The [discovery contracts](specs/Lifecycle.antt) describe the owner's
+table. A successful claim or completion changes one slot from the
+required previous state. Discovering a child also requires a claimed
+parent. A failed transition preserves the table. Closing checks for
+both pending and claimed IDs. These calls terminate. The connection
+between a recorded claim and a particular running job is the owner's
+responsibility. [Nested tests](tests/task_tree.rt) check that connection
+with real handles, including under refused helper starts.
+
 A [dedicated group](src/group.rt) keeps its own scoped handles. A successful
 start preserves the full previous handle sequence and appends one handle.
 The callback receives the label and the corresponding index. A refusal or
@@ -138,19 +147,19 @@ callback effects. Those observations are runtime checks.
 
 ### How the declarations are counted
 
-The four library source trees contain 126 function declarations. Tests and examples are separate.
+The four library source trees contain 132 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 60 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 58 | Explicit result or state postconditions |
+| Public definitions | 65 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 59 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 
-In total, 120 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 126 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other six are trait implementations. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

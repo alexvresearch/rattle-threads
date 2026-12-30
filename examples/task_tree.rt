@@ -1,0 +1,61 @@
+// Measure the bytes reachable from each package root. Package IDs index
+// the catalog. A shared dependency counts only once per root.
+use threads::{Discovery, Pool};
+
+#[derive(Drop)]
+struct Package {
+    file_sizes: Vec<usize>,
+    dependencies: Vec<usize>,
+}
+
+fn footprint(pool: &Pool, catalog: &[Package], root: usize) -> usize {
+    let mut tracking = Discovery::new(catalog.len(), root).unwrap();
+    let mut pending = vec![root];
+    let mut total = 0usize;
+    pool.scope(|owner| {
+        while !pending.is_empty() {
+            let mut batch = Vec::new();
+            for _ in 0..pool.threads() {
+                let Some(id) = pending.pop() else { break; };
+                assert!(tracking.claim(id));
+                batch.push(owner.spawn(move || {
+                    let package = &catalog[id];
+                    (id, package.file_sizes.iter().sum::<usize>(), &package.dependencies)
+                }));
+            }
+            // Only the owner can register more jobs in this scope.
+            for job in batch {
+                let (id, bytes, dependencies) = job.join();
+                total += bytes;
+                for &child in dependencies {
+                    assert!(child < catalog.len());
+                    if tracking.discover(id, child) {
+                        pending.push(child);
+                    }
+                }
+                assert!(tracking.complete(id));
+            }
+        }
+        assert!(tracking.try_close());
+    });
+    total
+}
+
+fn main() {
+    let catalog = [
+        Package { file_sizes: vec![5, 8], dependencies: vec![1, 2] },
+        Package { file_sizes: vec![7], dependencies: vec![3] },
+        Package { file_sizes: vec![3, 6, 2], dependencies: vec![3] },
+        Package { file_sizes: vec![4, 1], dependencies: vec![1] },
+    ];
+    for budget in [1usize, 3] {
+        let pool = Pool::new(budget);
+        let (app, tool) = pool.scope(|roots| {
+            let app = roots.spawn(|| footprint(&pool, &catalog, 0));
+            let tool = roots.spawn(|| footprint(&pool, &catalog, 2));
+            (app.join(), tool.join())
+        });
+        assert_eq!((app, tool), (36, 23));
+        println!("app {app} bytes, tool {tool} bytes");
+    }
+}

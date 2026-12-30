@@ -1,0 +1,21 @@
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Sequences.Search use HasAny
+from Rattle.core.specs.Sequences.Slice use HasAt
+from native.Bool use eqb
+from native.List use length, set
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- A slot can only advance one step. A refusal preserves the entire table.
+abbrev pub Advance : List ℕ → List ℕ → Bool → ℕ → ℕ → ℕ → Bool → Type 0
+Advance before after closed index old next accepted =
+    (accepted ≡ true → (closed ≡ false) × (index < length before)
+      × HasAt before index old × (after ≡ set before index next))
+    × (accepted ≡ false → (after ≡ before)
+      × (closed ≡ false → index < length before → HasAt before index old → ⊥))
+
+-- Both pending and claimed jobs prevent closure.
+abbrev pub Busy : List ℕ → Type 0
+Busy states = HasAny (λ x. eqb x 1) states ⊎ HasAny (λ x. eqb x 2) states

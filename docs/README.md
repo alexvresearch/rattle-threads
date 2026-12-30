@@ -146,6 +146,36 @@ and records alerts from a second channel on the caller. The returned pair
 puts the peak first regardless of completion order. The job can already be
 finished, so neither task should rely on the other starting.
 
+### Jobs that discover more jobs
+
+In the [package example](../examples/task_tree.rt), two root jobs each
+open a fresh scope. Within each scope one owner holds the mutable scope
+reference. Workers sum file sizes and return dependency IDs. The owner
+joins a batch, marks newly discovered packages and submits the next
+batch in that same scope. Marking packages when queued stops a shared
+dependency or a cycle from charging twice. The owner exits only when
+both the batch and the pending list are empty.
+
+The example uses [`Discovery`](../API.md#discovery-main-unreleased)
+on main. Start with the root in the queue. Claim each ID before
+submitting its job. Join the job, register its newly found children
+and only then mark it complete. A parent stays claimed while its owner
+processes its answer. Even if the queue is empty, `try_close` will
+reject closure until all these parents are complete. The tracker
+checks ID transitions. It cannot see a handle or tell when a job ran.
+
+This bounds each owner's batch to `pool.threads()` handles and avoids
+a recursive call per dependency. The pending list and visited flags can
+grow with the catalog. A joined job can also leave an offer on the board
+until a helper takes it or the scope closes. Keep callbacks independent
+so the owner can run them when helper starts fail.
+
+A worker cannot take its parent's mutable scope reference and spawn
+directly. If a worker needs its own local children, call `pool.scope`
+inside the worker. Its children finish before the inner call returns.
+The [tree test](../tests/task_tree.rt) checks that order and collects
+root answers after the outer scope returns.
+
 ## Uneven work
 
 The threads take batches as they get free, so a slow item holds up only its own batch. If a few
