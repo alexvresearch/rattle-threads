@@ -11,9 +11,8 @@ ghost { from native.List use length };
 ghost { use std.Bool as bools };
 ghost { from std.Path use ◌≡◌ };
 
-use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Release};
+use std::sync::atomic::{AtomicBool, Ordering::{Acquire, Release}};
 use std::thread::{Builder, Scope, ScopedJoinHandle};
 
 mod member;
@@ -83,7 +82,7 @@ impl<'a, 'env> Groups<'a, 'env> {
     }
 }
 
-/// The stop flag of one group. Its workers read it as an `AtomicBool`.
+/// The stop flag of one group. Workers can read it, and only the group sets it.
 #[derive(Drop)]
 pub struct Stop {
     /// The number of the group, which no other group of its `Groups` has.
@@ -99,14 +98,11 @@ impl Stop {
     {
         self.group
     }
-}
 
-impl Deref for Stop {
-    type Target = AtomicBool;
-
+    /// Whether the group has asked its workers to return.
     #[never_panics]
-    fn deref(&self) -> &AtomicBool {
-        &self.flag
+    pub fn is_set(&self) -> bool {
+        self.flag.load(Acquire)
     }
 }
 
@@ -200,7 +196,7 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         }
     {
         self.closed = true;
-        self.stop.store(true, Release);
+        self.stop.flag.store(true, Release);
         let count = self.workers.len();
         let workers = std::mem::take(&mut self.workers);
         let mut cursor = member::Drain { workers: workers.into_iter() };

@@ -49,14 +49,13 @@ There is no shared queue, automatic thread limit or promise of CPU affinity.
 | --- | --- |
 | `Groups::new(scope)` | Opens groups in this scope and numbers them from zero. Make one for each scope. |
 | `groups.open(name)` | An empty `WorkerGroup`, or `None` if the name is empty, exceeds 63 UTF-8 bytes or contains NUL. The name is a callback label. The plain Rattle runtime ignores OS thread names. |
-| `group.start(work)` | `Ok(index)` for a new worker. The callback receives the label, its zero-based index and a borrowed `Stop`, which reads as an `AtomicBool`. A refused start drops that callback, closes the group, signals earlier workers and returns `Err(number_joined)`. Starting on a closed group returns `Err(0)`. |
+| `group.start(work)` | `Ok(index)` for a new worker. The callback receives the label, its zero-based index and a borrowed `Stop`. A refused start drops that callback, closes the group, signals earlier workers and returns `Err(number_joined)`. Starting on a closed group returns `Err(0)`. |
 | `group.number()`, `stop.group()` | The number of the group, and of the group that a worker's flag stops. |
 | `group.shutdown()` | Closes the group, signals all its workers and waits for their callbacks. Returns the number joined, including those that had already finished. Repeated calls return zero. |
 
 A worker can borrow values that live through the enclosing scope. For
-long-running work, read `stop.load(Ordering::Acquire)` between units of
-work and return when it is true. Treat the flag as read-only. A worker
-that stores to it can signal its peers. Only the caller joins the group.
+long-running work, call `stop.is_set()` between units of work and return
+when it is true. Workers can't set the flag. Only the caller joins the group.
 An ordinary drop also calls `shutdown`. A blocking callback can prevent
 shutdown, drop or cleanup after a refused start from returning. Avoid
 waiting for another worker whose creation could fail. A refused start can

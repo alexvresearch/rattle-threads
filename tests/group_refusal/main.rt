@@ -1,5 +1,5 @@
 use std::sync::Barrier;
-use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread;
 use threads::Groups;
 
@@ -30,10 +30,10 @@ fn main() {
             assert_eq!(peer.start(move |name, index, stop| {
                 assert_eq!(name, "two");
                 assert_eq!(index, 0);
-                assert!(!stop.load(Acquire));
+                assert!(!stop.is_set());
                 peer_flag.store(std::ptr::from_ref(stop).addr(), Relaxed);
                 ready.wait();
-                while !stop.load(Acquire) { std::hint::spin_loop(); }
+                while !stop.is_set() { std::hint::spin_loop(); }
                 drop(peer_ticket);
             }), Ok(0));
             ready.wait();
@@ -47,7 +47,7 @@ fn main() {
                     assert!(i < limit);
                     assert_eq!(name, "two");
                     assert_eq!(index, i);
-                    assert!(!stop.load(Acquire));
+                    assert!(!stop.is_set());
                     let address = std::ptr::from_ref(stop).addr();
                     assert!(address != peer_flag.load(Relaxed));
                     if index == 0 {
@@ -56,7 +56,7 @@ fn main() {
                         assert_eq!(address, group_flag.load(Relaxed));
                     }
                     ready.wait();
-                    while !stop.load(Acquire) { std::hint::spin_loop(); }
+                    while !stop.is_set() { std::hint::spin_loop(); }
                     done.fetch_add(1, Relaxed);
                     drop(ticket);
                 });
@@ -78,7 +78,7 @@ fn main() {
             assert_eq!(peer.start(move |_, index, stop| {
                 assert_eq!(index, 1);
                 assert_eq!(std::ptr::from_ref(stop).addr(), peer_flag.load(Relaxed));
-                assert!(!stop.load(Acquire));
+                assert!(!stop.is_set());
                 ready.wait();
             }), Ok(1));
             ready.wait();

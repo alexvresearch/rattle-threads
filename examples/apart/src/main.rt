@@ -1,5 +1,5 @@
 use apart::pair;
-use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread;
 use threads::Groups;
 
@@ -12,7 +12,7 @@ fn main() {
         for group in [&mut left, &mut right] {
             let stopped = &stopped;
             assert_eq!(group.start(move |_, _, stop| {
-                while !stop.load(Acquire) { thread::yield_now(); }
+                while !stop.is_set() { thread::yield_now(); }
                 stopped[stop.group()].fetch_add(1, Relaxed);
             }), Ok(0));
         }

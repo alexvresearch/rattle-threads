@@ -1,5 +1,5 @@
 use std::sync::Barrier;
-use std::sync::atomic::{AtomicUsize, Ordering::{Acquire, Relaxed}};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::thread;
 use threads::{Groups, Pool};
 
@@ -25,7 +25,7 @@ fn completed_before_return() {
                     assert_eq!(name, "readings");
                     let ticket = Ticket(&finished[index]);
                     if index % 2 == 0 {
-                        while !stop.load(Acquire) { std::hint::spin_loop(); }
+                        while !stop.is_set() { std::hint::spin_loop(); }
                     }
                     drop(ticket);
                 }), Ok(slot));
@@ -63,7 +63,7 @@ fn main() {
             assert_eq!(name, "same");
             assert_eq!((index, stop.group()), (0, 1));
             ready.wait();
-            while !stop.load(Acquire) { std::hint::spin_loop(); }
+            while !stop.is_set() { std::hint::spin_loop(); }
             exited.fetch_add(1, Relaxed);
         }), Ok(0));
         assert_eq!(b.start(|name, index, stop| {
@@ -71,9 +71,9 @@ fn main() {
             assert_eq!((index, stop.group()), (0, 2));
             ready.wait();
             check.wait();
-            assert!(!stop.load(Acquire));
+            assert!(!stop.is_set());
             checked.wait();
-            while !stop.load(Acquire) { std::hint::spin_loop(); }
+            while !stop.is_set() { std::hint::spin_loop(); }
             exited.fetch_add(1, Relaxed);
         }), Ok(0));
         ready.wait();

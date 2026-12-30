@@ -39,7 +39,9 @@ The code is plain Rattle. No file uses the Rust dialect.
 
 ## Proof coverage
 
-All 72 `pub fn` definitions across the four library crates have proved postconditions.
+Of the 73 `pub fn` definitions across the four library crates, 72 have proved
+postconditions. `Stop::is_set` has none, because another thread can set the flag at any
+moment and contracts see nothing in an atomic. It is proved not to panic.
 This count includes functions that the crates expose to each other. Under the stated
 preconditions, including those on callbacks and drops, the proofs also rule out bad indices,
 integer overflow and panics.
@@ -189,7 +191,7 @@ flag carries that number, and neither starting nor shutting down replaces the fl
 The [apart example](examples/apart/src/lib.rt) proves from this that two groups with
 one label have different flags. Two `Groups` count separately. What an atomic
 holds is invisible to contracts, so that a flag is set only by its own group
-follows from the source, where only `shutdown` stores to it, and from the tests.
+follows from the source, where only `shutdown` stores to the private flag, and from the tests.
 
 Refusal and shutdown close the group, clear its handles and report the
 previous count.
@@ -229,17 +231,17 @@ The four library source trees contain 144 function declarations. Tests and examp
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 72 | Explicit result or state postconditions |
+| Public definitions | 73 | Explicit result or state postconditions |
 | Private helpers with result or state contracts | 63 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
 | Generated `Drop` declarations | 4 | The generated destructors inherit the trait contract and explicitly rule out panic |
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
-| `Stop` as an `AtomicBool` | 1 | Lends the flag. A contract sees nothing in an atomic |
+| `Stop::is_set` | 1 | Reads the flag and rules out panic. A contract sees nothing in an atomic |
 
 In total, 137 declarations have an explicit `ensures` clause. This includes the trait declaration
-and the nonreturning worker. The other seven are trait implementations. The destructor guarantees
+and the nonreturning worker. The other seven are six trait implementations and `Stop::is_set`. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
 Planning the work, the board operations under the lock, and the bounded spins before sleep
