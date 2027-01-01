@@ -227,12 +227,12 @@ addresses, capture drops and callback effects are runtime observations.
 
 ### How the declarations are counted
 
-The four library source trees contain 146 function declarations. Tests and examples are separate.
+The four library source trees contain 147 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 72 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 65 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 66 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
@@ -240,7 +240,7 @@ The four library source trees contain 146 function declarations. Tests and examp
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 | `Stop::is_set` | 1 | Reads the flag and rules out panic. A contract sees nothing in an atomic |
 
-In total, 139 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 140 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other seven are six trait implementations and `Stop::is_set`. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

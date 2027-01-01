@@ -142,8 +142,9 @@ empty partition takes no slots. The allocator can provide extra capacity.
 The extra scheduling and temporary vectors can cost more than they save
 on small batches. Start with `filter_map` and measure your workload before
 switching. With a budget of one or fewer than two decisions, `compact`
-uses the same serial collection loop as `filter_map`. The parallel path
-depends on scheduler progress.
+uses the same serial collection loop as `filter_map`. Its `total_if` contract
+guarantees termination in both cases. The parallel path depends on
+scheduler progress.
 
 The [print example](examples/zip_map.rt) uses `zip_map` to pair weighted
 batches with rates. `zip_map` checks lengths before calling `map_range`,

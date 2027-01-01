@@ -1055,8 +1055,8 @@ filter-place-returns g it =
     let empty = no-items it.loop-value.rest.new (grind default_tactic) in
     it.loop-value.invariant.done (empty ∙ sym (ap (map Some) none))
 
-pub filter-impl-Pool-compact-total-count-requires-clause-fits : needs.filter-impl-Pool-compact-total-count-requires-clause-fits-goal
-filter-impl-Pool-compact-total-count-requires-clause-fits g it =
+pub filter-impl-Pool-compact_parallel-total-count-requires-clause-fits : needs.filter-impl-Pool-compact_parallel-total-count-requires-clause-fits-goal
+filter-impl-Pool-compact_parallel-total-count-requires-clause-fits g it =
     let parts = it.map_chunks_mut-parts.result in
     let decisions = it.args.decisions in
     let before : it.deref_mut.result.old ≡ decisions = grind default_tactic in
@@ -1068,8 +1068,8 @@ filter-impl-Pool-compact-total-count-requires-clause-fits g it =
     let bound = compact.bound decisions in
     grind (default_tactic, packed, bound)
 
-pub filter-impl-Pool-compact-into_vec-requires-clause-full : needs.filter-impl-Pool-compact-into_vec-requires-clause-full-goal
-filter-impl-Pool-compact-into_vec-requires-clause-full g it =
+pub filter-impl-Pool-compact_parallel-into_vec-requires-clause-full : needs.filter-impl-Pool-compact_parallel-into_vec-requires-clause-full-goal
+filter-impl-Pool-compact_parallel-into_vec-requires-clause-full g it =
     let old = it.deref_mut-2.result.old in
     let same : old ≡ it.assign-batches.result = grind default_tactic in
     let counted : length it.borrow-as_mut_slice.new ≡ it.total-count.result = grind default_tactic in
@@ -1082,8 +1082,8 @@ filter-impl-Pool-compact-into_vec-requires-clause-full g it =
     let full = cells ∙ sym outputs ∙ writes ∙ ap (λ vs. map Some (joined vs)) inputs in
     rw full (compact.full (joined it.map_chunks_mut-parts.result))
 
-pub filter-impl-Pool-compact-returns : needs.filter-impl-Pool-compact-returns-goal
-filter-impl-Pool-compact-returns g it =
+pub filter-impl-Pool-compact_parallel-returns : needs.filter-impl-Pool-compact_parallel-returns-goal
+filter-impl-Pool-compact_parallel-returns g it =
     let parts = it.map_chunks_mut-parts.result in
     let decisions = it.args.decisions in
     let before : it.deref_mut.result.old ≡ decisions = grind default_tactic in

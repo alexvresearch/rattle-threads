@@ -1,4 +1,5 @@
-ghost { from Prim.Native.Nat use ◌≤◌ };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from std.Logic use ◌⊎◌ };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from native.List use length };
 ghost { from std.Bool use cond };
@@ -61,9 +62,25 @@ impl Pool {
 
     /// Consume stored decisions and collect the Some values in order.
     /// For large batches, workers can count, pack and place values in parallel.
+    /// Termination is guaranteed for a single thread or fewer than two decisions.
+    #[never_panics]
+    pub fn compact<U: Drop + Send>(&self, decisions: Vec<Option<U>>) -> Vec<U>
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures {
+            (result ≡ kept decisions) × (length result ≡ length (kept decisions))
+            × (length result ≤ length decisions)
+        }
+        total_if { (self.now.threads < 2) ⊎ (length decisions < 2) }
+    {
+        if self.threads < 2 || decisions.len() < 2 {
+            return compact(decisions);
+        }
+        self.compact_parallel(decisions)
+    }
+
     #[partial]
     #[never_panics]
-    pub fn compact<U: Drop + Send>(&self, mut decisions: Vec<Option<U>>) -> Vec<U>
+    fn compact_parallel<U: Drop + Send>(&self, mut decisions: Vec<Option<U>>) -> Vec<U>
         requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         ensures {
             (result ≡ kept decisions) × (length result ≡ length (kept decisions))
@@ -71,10 +88,6 @@ impl Pool {
         }
     {
         let limit = decisions.len();
-        if self.threads < 2 || limit < 2 {
-            return compact(decisions);
-        }
-
         // Each worker counts and packs its own decisions.
         let width = (limit / self.threads.saturating_mul(8)).max(1);
         let parts = self.map_chunks_mut(&mut decisions, width, |_: usize, part: &mut [Option<U>]|
@@ -133,6 +146,7 @@ fn compact<U: Drop>(decisions: Vec<Option<U>>) -> Vec<U>
         (result ≡ kept decisions) × (length result ≡ length (kept decisions))
         × (length result ≤ length decisions)
     }
+    total_if { ⊤ }
 {
     let mut values = Vec::with_capacity(kept_count(&decisions));
     for decision in decisions {
@@ -145,6 +159,7 @@ fn compact<U: Drop>(decisions: Vec<Option<U>>) -> Vec<U>
 #[never_panics]
 fn emit<U: Drop>(values: &mut Vec<U>, decision: Option<U>)
     ensures { values.new ≡ values.old ++ emitted decision }
+    total_if { ⊤ }
 {
     if let Some(value) = decision {
         values.push(value);
