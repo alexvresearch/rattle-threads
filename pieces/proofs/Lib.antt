@@ -89,8 +89,8 @@ mod _ ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
       subst (λ now. specs.Cuts it.args.size 0 now it.args.items.old it.args.items.new) (append-nil _)
         (it.loop-rest.invariant.done [] (none, it.end-rest ∙ none))
 
-pub each_chunk-returns : needs.each_chunk-returns-goal
-each_chunk-returns g it =
+pub schedule_chunks-returns : needs.schedule_chunks-returns-goal
+schedule_chunks-returns g it =
     let listed : it.index-list.result.now ≡ it.split-jobs.result = grind default_tactic in
     λ place inside. rw it.end-items
       (jobs-done
@@ -114,9 +114,9 @@ map-loop-cell-init g it =
     let cells = it.borrow-deref_mut.new in
     let same : it.deref_mut.result.new ≡ cells = grind default_tactic in
     let long : length it.deref_mut.result.new ≡ length it.deref_mut.result.old = it.deref_mut.range-last_length in
-    let before : it.deref_mut.result.old ≡ it.loop-cells.cells = grind default_tactic in
-    let count : length it.loop-cells.cells ≡ length items =
-      omega only (it.loop-cells.invariant.few, it.loop-cells-test.is, it.len-2.ensures.value, it.len-3.ensures.value) in
+    let before : it.deref_mut.result.old ≡ it.empty_cells-cells.result = grind default_tactic in
+    let count : length it.empty_cells-cells.result ≡ length items =
+      omega only (it.empty_cells-cells.ensures.value, it.len.ensures.value) in
     let whole : length cells ≡ length items = sym (ap length same) ∙ long ∙ ap length before ∙ count in
     let filled = all-filled post items cells whole λ place inside.
       let there : place * 1 < length it.deref_mut.result.old =
@@ -145,7 +145,7 @@ map-loop-cell-preserved g it =
       left = next.1;
       all = subst (specs.Paired post it.args.items.now)
         (ap (λ now. it.loop-cell.all ++ now) next.2
-          ∙ sym (ap (λ now. now ++ next.0) it.push-2.ensures.value
+          ∙ sym (ap (λ now. now ++ next.0) it.push.ensures.value
             ∙ append_assoc it.loop-cell.all [ it.unwrap.result ] next.0)) at.all;
     }
 

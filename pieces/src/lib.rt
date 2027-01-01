@@ -144,7 +144,23 @@ impl<'a, T, F: Fn<0>(usize, &mut [T])> Work<T> for Each<'a, F> {
 
 /// Calls `work` with the number and the elements of each chunk of `size`, on up to `threads` threads.
 /// They take the chunks one by one, so a thread that is held up holds up no other.
+/// An empty slice needs no workers and always returns.
 pub fn each_chunk<T, F>(threads: usize, items: &mut [T], size: usize, work: &F)
+where
+    T: Send,
+    F: Fn<0>(usize, &mut [T]) + Sync,
+    requires positive { 0 < size }
+    requires is_ready { specs.AllReady (F-Fn.pre work.now) 0 size items.old }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.AllDone (λ it. F-Fn.post work.now it tt) 0 size items }
+    total_if { length items.old ≡ 0 }
+{
+    if items.is_empty() { return; }
+    schedule_chunks(threads, items, size, work)
+}
+
+// Scheduling can wait for other threads and for the callback.
+fn schedule_chunks<T, F>(threads: usize, items: &mut [T], size: usize, work: &F)
 where
     T: Send,
     F: Fn<0>(usize, &mut [T]) + Sync,
@@ -168,6 +184,18 @@ where
     finish(list);
 }
 
+/// Reserve one output slot for each input before starting any workers.
+#[total]
+fn empty_cells<U: Drop>(count: usize) -> Vec<Option<U>>
+    ensures { length result ≡ count }
+{
+    let mut cells: Vec<Option<U>> = Vec::with_capacity(count);
+    while cells.len() < count {
+        cells.push(None);
+    }
+    cells
+}
+
 /// The result of `f` for each item, in their order, on up to `threads` threads.
 pub fn map<T, U, F>(threads: usize, items: &[T], f: &F) -> Vec<U>
 where
@@ -179,10 +207,7 @@ where
     requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
     ensures { specs.Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now result }
 {
-    let mut cells: Vec<Option<U>> = Vec::with_capacity(items.len());
-    while cells.len() < items.len() {
-        cells.push(None);
-    }
+    let mut cells = empty_cells::<U>(items.len());
     each_chunk(threads, &mut cells, 1, &|index: usize, cell: &mut [Option<U>]|
         requires inside { index < length items.now }
         requires one { length cell.old ≡ 1 }

@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use Some, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.threads_pieces.crate.given {𝓁} as goal
 use Rattle.threads_pieces.specs as specs
-from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 from Rattle.std.contracts use
     sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
 from native.List use length
@@ -38,9 +38,14 @@ finish generics = record {
   };
 }
 
+abbrev pub empty_cells : (generics : _) → goal.empty_cells-given {0} generics
+empty_cells generics = record {
+  loop-cells-measure = λ now. now.args.count - length now.cells;
+  loop-cells = λ now. record { few : length now.cells ≤ now.args.count };
+}
+
 abbrev pub map : (generics : _) → goal.map-given {0} generics
 map generics = record {
-  loop-cells = λ now. record { few : length now.cells ≤ length now.args.items.now };
   loop-cell = λ now. record {
     more : List generics.U.Value;
     left : now.cell-iterator ≡ each Some more;

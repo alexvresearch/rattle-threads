@@ -2,6 +2,14 @@ use threads::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn main() {
+    // With spare workers and no input, there is no first chunk.
+    let mut empty: [usize; 0] = [];
+    let calls = AtomicUsize::new(0);
+    Pool::new(8).each_chunk(&mut empty, 1, |_: usize, _: &mut [usize]| {
+        calls.fetch_add(1, Ordering::Relaxed);
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
     for count in [0usize, 1, 2, 3, 7, 8, 9, 100, 1001] {
         let input: Vec<usize> = (0..count).map(|i| i * 7919 % 1009).collect();
         for width in [1usize, 2, 3, 8, 100, 5000] {
