@@ -185,9 +185,9 @@ where
 }
 
 /// Reserve one output slot for each input before starting any workers.
-#[total]
 fn empty_cells<U: Drop>(count: usize) -> Vec<Option<U>>
     ensures { length result ≡ count }
+    total_if { ⊤ }
 {
     let mut cells: Vec<Option<U>> = Vec::with_capacity(count);
     while cells.len() < count {
@@ -206,6 +206,7 @@ where
     requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
     requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
     ensures { specs.Paired (λ it out. F-Fn.post f.now (record { now = it }) out) items.now result }
+    total_if { length items.now ≡ 0 }
 {
     let mut cells = empty_cells::<U>(items.len());
     each_chunk(threads, &mut cells, 1, &|index: usize, cell: &mut [Option<U>]|

@@ -10,6 +10,13 @@ fn main() {
     });
     assert_eq!(calls.load(Ordering::Relaxed), 0);
 
+    let mapped = threads_pieces::map(8, &empty, &|x: &usize| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        *x
+    });
+    assert!(mapped.is_empty());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
     for count in [0usize, 1, 2, 3, 7, 8, 9, 100, 1001] {
         let input: Vec<usize> = (0..count).map(|i| i * 7919 % 1009).collect();
         for width in [1usize, 2, 3, 8, 100, 5000] {

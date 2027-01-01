@@ -31,6 +31,8 @@ compile() {
                 "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops"
             if [ -n "$consumer" ]; then
                 set -- "$@" "$consumer=$PWD/examples/$consumer/src/lib.rt,core,os,std,threads,threads_loops"
+            elif [ "$main" = pieces/tests/main.rt ]; then
+                consumer=threads_pieces
             fi
             rattle "$@" "app=$PWD/$main,core,os,std,threads${consumer:+,$consumer}" >&2
             if [ "$mode" = build ]; then exec cat "$PWD/app"; fi

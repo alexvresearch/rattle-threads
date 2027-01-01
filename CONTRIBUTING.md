@@ -247,8 +247,10 @@ cover panic safety. They do not specify scheduling or the number of jobs run.
 
 Planning the work, the board operations under the lock, and the bounded spins before sleep
 are also proved to end. In [pieces](pieces/src/lib.rt), allocating the output
-slots for `map` terminates. An empty slice lets `threads_pieces::each_chunk`
-return before scheduling. The guarantee for that call requires an empty input.
+slots for `map` terminates. On an empty slice both `threads_pieces::each_chunk`
+and `threads_pieces::map` terminate without scheduling work. The
+[direct map test](pieces/tests/main.rt) checks that the result is empty
+and the callback is never called.
 Nonempty work still depends on the workers and the callback.
 
 ### A borrowed join with a termination contract
