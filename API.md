@@ -56,7 +56,9 @@ There is no shared queue, automatic thread limit or promise of CPU affinity.
 A worker can borrow values that live through the enclosing scope. For
 long-running work, call `stop.is_set()` between units of work and return
 when it is true. Workers can't set the flag. Only the caller joins the group.
-An ordinary drop also calls `shutdown`. A blocking callback can prevent
+The termination proof for `shutdown` covers groups with no workers left,
+including repeat calls after a completed shutdown. An ordinary drop also
+calls `shutdown`. A blocking callback can prevent
 shutdown, drop or cleanup after a refused start from returning. Avoid
 waiting for another worker whose creation could fail. A refused start can
 drop values captured by the callback before earlier workers get the stop

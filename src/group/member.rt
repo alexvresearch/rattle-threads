@@ -14,7 +14,6 @@ pub(super) struct Drain<'env> {
 }
 
 impl<'env> Drain<'env> {
-    #[partial]
     #[never_panics]
     pub(super) fn prefix(&mut self, count: usize) -> usize
         requires enough { count ≤ length self.old.workers }
@@ -23,6 +22,7 @@ impl<'env> Drain<'env> {
         ensures* {
             joined (λ ends. take count (Self-source.decode ends (mut_now self-model)).workers)
         }
+        total_if { count ≡ 0 }
     {
         if count == 0 {
             return 0;

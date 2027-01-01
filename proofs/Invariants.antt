@@ -319,6 +319,9 @@ group-impl-WorkerGroup-a-env-start-shutdown-refused*-rest ⦃hidden⦄ ⦃D⦄ g
     let source = group-WorkerGroup-source D g.lifetime-a g.lifetime-env in
     joined_workers (λ ends. (source.decode ends (mut_now (left_of args.models))).workers)
 
+abbrev pub group-member-impl-Drain-env-prefix-size : goal.group-member-impl-Drain-env-prefix-size-type
+group-member-impl-Drain-env-prefix-size self count = count
+
 abbrev pub group-member-impl-Drain-env-prefix : goal.group-member-impl-Drain-env-prefix-given {0}
 group-member-impl-Drain-env-prefix = record {
   returns-then-count-eq0*-requires = λ now. take now.args.count now.args.self.old.workers ≡ [];

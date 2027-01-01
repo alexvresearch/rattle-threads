@@ -183,8 +183,8 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
     }
 
     /// Signal this group, wait for every worker callback, and return the
-    /// number joined. A second call returns zero.
-    #[partial]
+    /// number joined. An empty group always returns zero, including on
+    /// every call after shutdown has returned.
     #[never_panics]
     pub fn shutdown(&mut self) -> usize
         ensures count { result ≡ length self.old.workers }
@@ -194,6 +194,7 @@ impl<'a, 'env> WorkerGroup<'a, 'env> {
         ensures* {
             joined (λ ends. (decode_mut Self-source.decode ends self-model).old.workers)
         }
+        total_if { length self.old.workers ≡ 0 }
     {
         self.closed = true;
         self.stop.flag.store(true, Release);
