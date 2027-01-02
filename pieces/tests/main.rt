@@ -1,7 +1,34 @@
 use threads::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+struct Output<'a>(usize, &'a AtomicUsize);
+
+impl<'a> Drop for Output<'a> {
+    fn drop(&mut self) {
+        self.1.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn owned_outputs(threads: usize, count: usize) {
+    let mut drops = Vec::new();
+    for _ in 0..count { drops.push(AtomicUsize::new(0)); }
+    let input: Vec<usize> = (0..count).rev().collect();
+    {
+        let results = threads_pieces::map(threads, &input, &|i: &usize| Output(*i, &drops[*i]));
+        assert_eq!(results.len(), count);
+        for i in 0..count {
+            assert_eq!(results[i].0, input[i]);
+            assert_eq!(drops[i].load(Ordering::Relaxed), 0);
+        }
+    }
+    for i in 0..count { assert_eq!(drops[i].load(Ordering::Relaxed), 1); }
+}
+
 fn main() {
+    for threads in [0usize, 1, 8] {
+        for count in [0usize, 1, 3, 37] { owned_outputs(threads, count); }
+    }
+
     // With spare workers and no input, there is no first chunk.
     let mut empty: [usize; 0] = [];
     let calls = AtomicUsize::new(0);

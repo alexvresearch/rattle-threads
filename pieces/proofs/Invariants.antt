@@ -31,6 +31,7 @@ abbrev pub finish :
     → goal.finish-given {0} generics
 finish generics = record {
   loop-job = λ now. record {
+    remaining : length now.job-iterator ≤ length now.args.jobs.now;
     done : specs.Every (λ job. generics.W-Work.gives job.first.work.now job.first.index job.first.whole.1.old job.first.whole.1.new)
         now.job-iterator
       → specs.Every (λ job. generics.W-Work.gives job.first.work.now job.first.index job.first.whole.1.old job.first.whole.1.new)
@@ -44,11 +45,11 @@ empty_cells generics = record {
   loop-cells = λ now. record { few : length now.cells ≤ now.args.count };
 }
 
-abbrev pub map : (generics : _) → goal.map-given {0} generics
-map generics = record {
+abbrev pub collect_filled : (generics : _) → goal.collect_filled-given {0} generics
+collect_filled generics = record {
   loop-cell = λ now. record {
     more : List generics.U.Value;
     left : now.cell-iterator ≡ each Some more;
-    all : specs.Paired (λ it out. generics.F-Fn.post now.args.f.now (record { now = it }) out) now.args.items.now (now.all ++ more);
+    all : now.args.cells ≡ each Some (now.all ++ more);
   };
 }

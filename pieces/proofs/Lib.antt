@@ -4,8 +4,8 @@ use Rattle.threads_pieces.crate.needs {𝓁} as needs
 use Rattle.threads_pieces.specs as specs
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, min
 from Rattle.threads_pieces.crate.proofs.Pieces use
-    all-filled, chunk-first, cuts-push, each-of, every-push, front-cut, jobs-done, no-items,
-    none-left, take-cell, waits-next
+    completed, chunk-first, cuts-push, each-of, every-push, front-cut, jobs-done, no-items,
+    none-left, same-outputs, take-cell, waits-next
 from Rattle.std.contracts use
     sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
 from RattleGenerated.Prelude use Option, Some
@@ -107,35 +107,48 @@ map-closure-1-Fn-call-f-requires g it =
 pub map-closure-1-Fn-call-f-allowed : needs.map-closure-1-Fn-call-f-allowed-goal
 map-closure-1-Fn-call-f-allowed g it = λ does. inl (_, _, does)
 
-pub map-loop-cell-init : needs.map-loop-cell-init-goal
-map-loop-cell-init g it =
+pub map-collect_filled-requires-clause-filled : needs.map-collect_filled-requires-clause-filled-goal
+map-collect_filled-requires-clause-filled g it =
     let post : g.T.Value → g.U.Value → Type 0 = λ item out. g.F-Fn.post it.args.f.now (record { now = item }) out in
     let items = it.args.items.now in
     let cells = it.borrow-deref_mut.new in
-    let same : it.deref_mut.result.new ≡ cells = grind default_tactic in
-    let long : length it.deref_mut.result.new ≡ length it.deref_mut.result.old = it.deref_mut.range-last_length in
-    let before : it.deref_mut.result.old ≡ it.empty_cells-cells.result = grind default_tactic in
+    let part = it.deref_mut.result in
     let count : length it.empty_cells-cells.result ≡ length items =
       omega only (it.empty_cells-cells.ensures.value, it.len.ensures.value) in
-    let whole : length cells ≡ length items = sym (ap length same) ∙ long ∙ ap length before ∙ count in
-    let filled = all-filled post items cells whole λ place inside.
-      let there : place * 1 < length it.deref_mut.result.old =
-        omega only (inside, whole, ap length before, count) in
-      let counted : 0 + place ≡ place = omega in
-      subst (λ now. specs.Filled post items place (specs.chunk 1 place now)) same
-        (subst (λ n. specs.Filled post items n (specs.chunk 1 place it.deref_mut.result.new)) counted
-          (it.each_chunk.ensures.value place there).lower) in
+    let before : part.old ≡ it.empty_cells-cells.result = grind default_tactic in
+    let filled = completed post items part.old part.new cells (ap length before ∙ count)
+      it.deref_mut.range-last_length (grind default_tactic)
+      (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
+    (filled.0, filled.1)
+
+pub map-returns : needs.map-returns-goal
+map-returns g it =
+    let post : g.T.Value → g.U.Value → Type 0 = λ item out. g.F-Fn.post it.args.f.now (record { now = item }) out in
+    let items = it.args.items.now in
+    let cells = it.borrow-deref_mut.new in
+    let part = it.deref_mut.result in
+    let count : length it.empty_cells-cells.result ≡ length items =
+      omega only (it.empty_cells-cells.ensures.value, it.len.ensures.value) in
+    let before : part.old ≡ it.empty_cells-cells.result = grind default_tactic in
+    let filled = completed post items part.old part.new cells (ap length before ∙ count)
+      it.deref_mut.range-last_length (grind default_tactic)
+      (λ place inside. (it.each_chunk.ensures.value place inside).lower) in
+    subst (specs.Paired post items)
+      (same-outputs filled.0 it.collect_filled.result (sym filled.1 ∙ it.collect_filled.ensures.value)) filled.2
+
+pub collect_filled-loop-cell-init : needs.collect_filled-loop-cell-init-goal
+collect_filled-loop-cell-init g it =
+    let filled = it.requires.filled in
     let all : it.with_capacity-all.result ≡ [] = grind default_tactic in
-    let given : it.into_iter.result ≡ cells = grind default_tactic in
+    let given : it.into_iter.result ≡ it.args.cells = grind default_tactic in
     record {
       more = filled.0;
       left = given ∙ filled.1;
-      all = subst (λ now. specs.Paired post items (now ++ filled.0)) (sym all) filled.2;
+      all = subst (λ now. it.args.cells ≡ map Some (now ++ filled.0)) (sym all) filled.1;
     }
 
-pub map-loop-cell-preserved : needs.map-loop-cell-preserved-goal
-map-loop-cell-preserved g it =
-    let post : g.T.Value → g.U.Value → Type 0 = λ item out. g.F-Fn.post it.args.f.now (record { now = item }) out in
+pub collect_filled-loop-cell-preserved : needs.collect_filled-loop-cell-preserved-goal
+collect_filled-loop-cell-preserved g it =
     let at = it.loop-cell.invariant in
     let first : it.loop-cell.cell-iterator ≡ it.in-Some.field-0 ∷ it.borrow-next.new = grind default_tactic in
     let next = take-cell it.loop-cell.cell-iterator it.borrow-next.new it.in-Some.field-0 it.unwrap.result at.more
@@ -143,16 +156,15 @@ map-loop-cell-preserved g it =
     record {
       more = next.0;
       left = next.1;
-      all = subst (specs.Paired post it.args.items.now)
+      all = subst (λ xs. it.args.cells ≡ map Some xs)
         (ap (λ now. it.loop-cell.all ++ now) next.2
           ∙ sym (ap (λ now. now ++ next.0) it.push.ensures.value
             ∙ append_assoc it.loop-cell.all [ it.unwrap.result ] next.0)) at.all;
     }
 
-pub map-returns : needs.map-returns-goal
-map-returns g it =
-    let post : g.T.Value → g.U.Value → Type 0 = λ item out. g.F-Fn.post it.args.f.now (record { now = item }) out in
+pub collect_filled-returns : needs.collect_filled-returns-goal
+collect_filled-returns g it =
     let at = it.loop-cell.invariant in
     let none : it.loop-cell.cell-iterator ≡ [] = grind default_tactic in
-    subst (specs.Paired post it.args.items.now)
+    subst (λ xs. it.args.cells ≡ map Some xs)
       (ap (λ now. it.loop-cell.all ++ now) (none-left at.more (sym none ∙ at.left)) ∙ append-nil it.loop-cell.all) at.all

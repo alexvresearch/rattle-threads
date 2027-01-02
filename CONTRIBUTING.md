@@ -228,12 +228,12 @@ addresses, capture drops and callback effects are runtime observations.
 
 ### How the declarations are counted
 
-The four library source trees contain 147 function declarations. Tests and examples are separate.
+The four library source trees contain 148 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
 | Public definitions | 72 | Explicit result or state postconditions |
-| Private helpers with result or state contracts | 66 | Explicit result or state postconditions |
+| Private helpers with result or state contracts | 67 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
 | [`serve`](crew/src/lib.rt) | 1 | The worker has no normal return. Its postcondition excludes returning |
@@ -241,17 +241,22 @@ The four library source trees contain 147 function declarations. Tests and examp
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 | `Stop::is_set` | 1 | Reads the flag and rules out panic. A contract sees nothing in an atomic |
 
-In total, 140 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 141 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other seven are six trait implementations and `Stop::is_set`. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 
 Planning the work, the board operations under the lock, and the bounded spins before sleep
-are also proved to end. In [pieces](pieces/src/lib.rt), allocating the output
-slots for `map` terminates. On an empty slice both `threads_pieces::each_chunk`
-and `threads_pieces::map` terminate without scheduling work. The
-[direct map test](pieces/tests/main.rt) checks that the result is empty
-and the callback is never called.
-Nonempty work still depends on the workers and the callback.
+are also proved to end. In [pieces](pieces/src/lib.rt), splitting a slice into jobs
+and allocating output slots terminate. Once every slot is full, `collect_filled`
+terminates and moves the outputs into the result in order. The
+[direct map test](pieces/tests/main.rt) checks that each owned output survives
+collection and drops exactly once when the caller releases the result.
+
+On an empty slice both `threads_pieces::each_chunk` and `threads_pieces::map`
+terminate without scheduling work. The final pass over an empty job list
+terminates, as does `Job::run` when its part has already been taken. This
+last guarantee starts inside the lock. Nonempty scheduling can still wait
+for locks, workers and callbacks.
 
 ### A borrowed join with a termination contract
 

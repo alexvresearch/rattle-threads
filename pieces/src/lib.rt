@@ -72,6 +72,7 @@ impl<'a, T, W: Work<T>> Job<'a, T, W> {
         ensures same { (self.new.work.now ≡ self.old.work.now) × (self.new.index ≡ self.old.index) × (self.new.whole.1 ≡ self.old.whole.1) }
         ensures done { W-Work.gives self.old.work.now self.old.index self.old.whole.1.old self.old.whole.1.new }
         panics_only_if { (it : _) × (index : _) × (part : _) × W-Work.run-allows this-call it index part panic }
+        total_if { self.old.part ≡ None }
     {
         if let Some(part) = self.part.take() {
             self.work.run(self.index, part);
@@ -119,6 +120,7 @@ fn run_job<'a, T, W: Work<T>>(job: &KeyedMutex<Job<'a, T, W>>)
 fn finish<'a, T, W: Work<T>>(jobs: &[KeyedMutex<Job<'a, T, W>>])
     ensures { specs.Every (λ job. W-Work.gives job.first.work.now job.first.index job.first.whole.1.old job.first.whole.1.new) jobs.now }
     panics_only_if { (it : _) × (index : _) × (part : _) × W-Work.run-allows this-call it index part panic }
+    total_if { length jobs.now ≡ 0 }
 {
     for job in jobs {
         run_job(job);
@@ -218,6 +220,16 @@ where
     {
         cell[0] = Some(f(&items[index]));
     });
+    collect_filled(cells)
+}
+
+/// Move every output into the result. No worker, lock or output destructor is needed.
+fn collect_filled<U: Drop>(cells: Vec<Option<U>>) -> Vec<U>
+    requires filled { (outputs : _) × (cells ≡ map Some outputs) }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { cells ≡ map Some result }
+    total_if { ⊤ }
+{
     let mut all = Vec::with_capacity(cells.len());
     for cell in cells {
         // Each cell was filled, so this never fails.

@@ -158,3 +158,26 @@ take-cell cells rest cell output (next ∷ more) left first is = (more, cc only 
 pub none-left : {B : Type 0} (more : List B) → [] ≡ map Some more → more ≡ []
 none-left [] _ = refl
 none-left (_ ∷ _) is = absurd (cc only is)
+
+-- Unwrapping the same slots determines the full ordered list, even with duplicate values.
+pub same-outputs : {B : Type 0} (xs ys : List B) → map Some xs ≡ map Some ys → xs ≡ ys
+same-outputs [] [] _ = refl
+same-outputs [] (_ ∷ _) is = absurd (cc only is)
+same-outputs (_ ∷ _) [] is = absurd (cc only is)
+same-outputs (x ∷ xs) (y ∷ ys) is =
+    let rest = same-outputs xs ys (cc only is) in
+    cc only (is, rest)
+
+-- Relate the final contents of the borrowed slice to the owned vector.
+pub completed : {A B : Type 0} (P : A → B → Type 0) (items : List A)
+    (before after cells : List (Option B))
+    → length before ≡ length items → length after ≡ length before → after ≡ cells
+    → ((place : ℕ) → place * 1 < length before → Filled P items (0 + place) (chunk 1 place after))
+    → (outputs : List B) × (cells ≡ map Some outputs) × Paired P items outputs
+completed P items before after cells count long same each =
+    let whole = sym (ap length same) ∙ long ∙ count in
+    all-filled P items cells whole λ place inside.
+      let there : place * 1 < length before = omega only (inside, whole, count) in
+      let counted : 0 + place ≡ place = omega in
+      subst (λ now. Filled P items place (chunk 1 place now)) same
+        (subst (λ n. Filled P items n (chunk 1 place after)) counted (each place there))
