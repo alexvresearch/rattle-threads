@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - `scope.jobs()` groups jobs of one closure type. [`finish`](examples/jobs.rt) returns once all of them are done, and its [proof](CONTRIBUTING.md#jobs-that-nobody-joins) covers jobs whose handles were dropped.
 - `handle.is_finished()` says whether a job has returned, without waiting.

@@ -6,7 +6,7 @@ Use Git, tar and Docker with Linux x86-64 and AVX2 support. On Apple silicon
 the Linux container runs under translation. The community macOS port is untested.
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-threads.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-threads.git
 cd rattle-threads
 ./run examples/quickstart.rt
 ```
@@ -88,7 +88,7 @@ In `sample/MODULE.bazel`, declare the local library.
 module(name = "sample")
 
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_threads", version = "0.1.1")
+bazel_dep(name = "rattle_threads", version = "0.2.0")
 local_path_override(
     module_name = "rattle_threads",
     path = "../rattle-threads",

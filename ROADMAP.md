@@ -15,7 +15,7 @@ The references are `std::thread::scope` and Rayon.
 
 It runs on x86-64 Linux.
 
-## On main (unreleased)
+## In 0.2.0
 
 [`WorkerGroup`](examples/group.rt) starts dedicated scoped workers with
 logical labels, cooperative shutdown and cleanup on start refusal. Shared

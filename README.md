@@ -27,9 +27,11 @@ to the right input, in order. If the system refuses a shared worker, the caller 
 the work itself. A callback can still block. The standard library gives no
 termination guarantee for scoped threads.
 
-On main (unreleased), [dedicated worker groups](API.md#dedicated-worker-groups-main-unreleased)
+In 0.2.0, [dedicated worker groups](API.md#dedicated-worker-groups-main-unreleased)
 offer separate threads with group labels and explicit shutdown.
 A refused start closes the group and drains earlier workers.
+
+[Version 0.2.0](CHANGELOG.md) includes the features marked as available on main.
 
 ## Quick start
 
@@ -37,7 +39,7 @@ You need Docker with Linux x86-64 and AVX2. On Apple silicon it runs under
 translation. You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built).
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-threads.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-threads.git
 cd rattle-threads
 ./run examples/loops.rt
 ```
@@ -76,17 +78,17 @@ rounded [1000, 1900, 1000, 1400]
 
 | Program | What it shows |
 | --- | --- |
-| [join_handles.rt](examples/join_handles.rt) (main, unreleased) | Collecting daily totals in order after a scope closes |
-| [jobs.rt](examples/jobs.rt) (main, unreleased) | Starting jobs without keeping handles, and knowing when all are done |
-| [apart](examples/apart/src/main.rt) (main, unreleased) | Two groups of threads with one label, stopped one at a time |
+| [join_handles.rt](examples/join_handles.rt) | Collecting daily totals in order after a scope closes |
+| [jobs.rt](examples/jobs.rt) | Starting jobs without keeping handles, and knowing when all are done |
+| [apart](examples/apart/src/main.rt) | Two groups of threads with one label, stopped one at a time |
 | [scope.rt](examples/scope.rt) | Three jobs of different kinds that read one text |
 | [quickstart.rt](examples/quickstart.rt) | Two sums at once, each of which can fail |
 | [try_map.rt](examples/try_map.rt), [try_map_in_place.rt](examples/try_map_in_place.rt) | The first account that can't pay, and an update that happens in full or not at all |
 | [try_join_all.rt](examples/try_join_all.rt) | A list of jobs that each own their data |
 | [fold_chunks.rt](examples/fold_chunks.rt), [map_chunks_mut.rt](examples/map_chunks_mut.rt) | The longest outage in a log, and clipped pixels |
-| [generate.rt](examples/generate.rt) (main, unreleased) | Making a vector of overlapping sample windows |
-| [fill_by_index.rt](examples/fill_by_index.rt) (main, unreleased) | Pricing two orders in the same output buffer |
-| [zip_map.rt](examples/zip_map.rt) (main, unreleased) | Pricing weighted print batches at different rates |
+| [generate.rt](examples/generate.rt) | Making a vector of overlapping sample windows |
+| [fill_by_index.rt](examples/fill_by_index.rt) | Pricing two orders in the same output buffer |
+| [zip_map.rt](examples/zip_map.rt) | Pricing weighted print batches at different rates |
 | [weighted_chunks.rt](examples/weighted_chunks.rt) | Fair shares for rows of uneven cost |
 | [nested_products.rt](examples/nested_products.rt) | A parallel loop inside two parallel jobs |
 
