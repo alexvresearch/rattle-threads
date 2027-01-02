@@ -27,7 +27,7 @@ A step is one multiplication and one addition.
 ## What to take from it
 
 - A call costs well under a microsecond, against about 55 for new threads. So small loops are where the pool helps most.
-- For a million cheap items, new threads are 5 to 17 percent faster. The pool cuts the work into more parts, and then joins them on one thread. The [roadmap](../ROADMAP.md) has the fix.
+- For a million cheap items, new threads were 5 to 17 percent faster in these measurements. Since 0.2.0, `Pool::map`, `map_owned` and `map_range` write parallel results directly into disjoint slots of the output vector. Rerun the benchmark for current timings.
 - 10,000 items with almost no work are faster on one thread.
 
 ## Against Rattle Parallel

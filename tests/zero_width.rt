@@ -1,0 +1,28 @@
+use threads::Pool;
+
+fn main() {
+    for workers in [1usize, 3] {
+        let pool = Pool::new(workers);
+        let mut values = [5usize, 7, 9];
+        pool.each_chunk(&mut values, 0, |i: usize, part: &mut [usize]| {
+            assert_eq!(part.len(), 1);
+            part[0] += i + 1;
+        });
+        assert_eq!(values, [6usize, 9, 12]);
+        let offsets = pool.map_chunks_mut(&mut values, 0, |i: usize, part: &mut [usize]| {
+            assert_eq!(part.len(), 1);
+            part[0] -= i + 1;
+            i
+        });
+        assert_eq!(offsets, vec![0usize, 1, 2]);
+        assert_eq!(values, [5usize, 7, 9]);
+        let parts = threads_loops::partition(&values, 0);
+        assert_eq!(parts.len(), 3);
+        for i in 0usize..3 { assert_eq!(parts[i], &values[i..i+1]); }
+        assert!(threads_loops::partition(&values[..0], 0).is_empty());
+        pool.each_chunk(&mut values[..0], 0, |_: usize, _: &mut [usize]| { panic!() });
+    }
+    println!("ok each_chunk nonempty width=0");
+    println!("ok partition nonempty width=0");
+    println!("ok map_chunks_mut nonempty width=0");
+}

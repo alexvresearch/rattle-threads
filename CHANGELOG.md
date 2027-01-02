@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Treat zero width as one for both `each_chunk` entry points and
+  `threads_loops::partition`, including for callers built without proofs.
+- Check that a two-slot pool runs a callback on a helper thread.
+  Clarify shared thread lifetime and callback termination limits.
+
 ## 0.2.0
 
 - `scope.jobs()` groups jobs of one closure type. [`finish`](examples/jobs.rt) returns once all of them are done, and its [proof](CONTRIBUTING.md#jobs-that-nobody-joins) covers jobs whose handles were dropped.

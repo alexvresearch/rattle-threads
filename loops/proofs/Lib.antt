@@ -72,8 +72,8 @@ each_part-returns g it =
     let post : g.T.Value → g.T.Value → Type 0 =
       λ x y. g.F-Fn.post it.args.f.now (record { old = x; new = y }) tt in
     subst (Paired post it.args.items.old) (sym it.end-items)
-      (all-chunks post it.args.width (length it.args.items.old) it.args.items.old it.borrow-each_chunk.new
-        it.requires.positive it.borrow-each_chunk.length omega
+      (all-chunks post (max it.args.width 1) (length it.args.items.old) it.args.items.old it.borrow-each_chunk.new
+        omega it.borrow-each_chunk.length omega
         (λ place inside. (it.each_chunk.ensures.value place inside).lower))
 
 pub change-f-allowed : needs.change-f-allowed-goal
@@ -497,11 +497,13 @@ ranges-fill-returns g it =
 pub ranges-fill_by_index-each_chunk-requires-clause-is_ready :
     needs.ranges-fill_by_index-each_chunk-requires-clause-is_ready-goal
 ranges-fill_by_index-each_chunk-requires-clause-is_ready g it = λ place inside new.
-    let width = it.share-width.result in
+    let raw = it.share-width.result in
+    let width = max raw 1 in
+    let same : width ≡ raw = omega only it.share-width.ensures.value in
     let xs = it.args.output.old in
     let short = length-drop (place * width) xs in
     let size = taken width (drop (place * width) xs) in
-    let shift : (0 + place) * width ≡ place * width = ap (λ i. i * width) (omega) in
+    let shift : (0 + place) * raw ≡ place * width = ap (λ w. (0 + place) * w) (sym same) ∙ ap (λ i. i * width) (omega) in
     let len : it.len-total.result ≡ length xs = grind default_tactic in
     record { lower = record {
       fits = omega only (short, size, inside, len, shift);
@@ -511,16 +513,18 @@ ranges-fill_by_index-each_chunk-requires-clause-is_ready g it = λ place inside 
 pub ranges-fill_by_index-returns : needs.ranges-fill_by_index-returns-goal
 ranges-fill_by_index-returns g it =
     let post = g.F-Fn.post it.args.f.now in
-    let width = it.share-width.result in
+    let raw = it.share-width.result in
+    let width = max raw 1 in
+    let same : width ≡ raw = omega only it.share-width.ensures.value in
     let xs = it.borrow-each_chunk.new in
     let size = it.borrow-each_chunk.length in
     let end : 0 + length xs ≡ length it.args.output.old = omega only size in
     subst (Counted post 0 (length it.args.output.old)) (sym it.end-output)
       (subst (λ n. Counted post 0 n xs) end
-        (counted-chunks post width (length xs) 0 xs it.share-width.ensures.value omega
+        (counted-chunks post width (length xs) 0 xs omega omega
           λ place inside.
             let part = chunk width place xs in
-            let shift : (0 + place) * width ≡ place * width = ap (λ i. i * width) (omega) in
-            let start : (0 + place) * width ≡ 0 + place * width = omega only shift in
+            let shift : (0 + place) * raw ≡ place * width = ap (λ w. (0 + place) * w) (sym same) ∙ ap (λ i. i * width) (omega) in
+            let start : (0 + place) * raw ≡ 0 + place * width = omega only shift in
             subst (λ i. Counted post i (i + length part) part) start
               (it.each_chunk.ensures.value place (omega only (inside, size))).lower))

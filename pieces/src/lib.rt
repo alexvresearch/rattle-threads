@@ -10,7 +10,7 @@
 #![never_panics]
 
 ghost { use Rattle.threads_pieces.specs as specs };
-ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from Prim.Native.Nat use ℕ, max, ◌<◌ };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from RattleOwnership.References use MutValue };
 ghost { from native.List use get_elem?, length };
@@ -146,19 +146,18 @@ impl<'a, T, F: Fn<0>(usize, &mut [T])> Work<T> for Each<'a, F> {
 
 /// Calls `work` with the number and the elements of each chunk of `size`, on up to `threads` threads.
 /// They take the chunks one by one, so a thread that is held up holds up no other.
-/// An empty slice needs no workers and always returns.
+/// Size zero means one. An empty slice needs no workers and always returns.
 pub fn each_chunk<T, F>(threads: usize, items: &mut [T], size: usize, work: &F)
 where
     T: Send,
     F: Fn<0>(usize, &mut [T]) + Sync,
-    requires positive { 0 < size }
-    requires is_ready { specs.AllReady (F-Fn.pre work.now) 0 size items.old }
+    requires is_ready { specs.AllReady (F-Fn.pre work.now) 0 (max size 1) items.old }
     requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
-    ensures { specs.AllDone (λ it. F-Fn.post work.now it tt) 0 size items }
+    ensures { specs.AllDone (λ it. F-Fn.post work.now it tt) 0 (max size 1) items }
     total_if { length items.old ≡ 0 }
 {
     if items.is_empty() { return; }
-    schedule_chunks(threads, items, size, work)
+    schedule_chunks(threads, items, size.max(1), work)
 }
 
 // Scheduling can wait for other threads and for the callback.

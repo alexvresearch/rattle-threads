@@ -19,7 +19,14 @@ mod owned;
 mod ranges;
 mod reducing;
 
-pub use batches::partition;
+/// Split into consecutive borrowed slices. Width zero means one.
+/// The last slice can be shorter. Empty inputs produce no parts.
+pub fn partition<T>(items: &[T], width: usize) -> Vec<&[T]>
+    ensures { specs.Partition (λ part. part.now) (max width 1) result items.now }
+{
+    batches::partition(items, width.max(1))
+}
+
 pub use owned::map_owned;
 pub use ranges::{each_index, fill_by_index, map_range};
 pub use reducing::map_reduce;
@@ -41,7 +48,7 @@ where
     if threads < 2 || items.len() < 2 {
         return in_order(items, f);
     }
-    let parts = partition(items, share(threads, items.len()));
+    let parts = batches::partition(items, share(threads, items.len()));
     let outputs = threads_pieces::map(threads, &parts, &|part: &&[T]|
         requires accepts { Every (λ it. F-Fn.pre f.now (record { now = it })) part.now.now }
         ensures { Paired (λ it out. F-Fn.post f.now (record { now = it }) out) part.now.now result }

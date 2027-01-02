@@ -37,9 +37,21 @@ If it ends with `No space left on device`, Docker needs more free disk space.
 
 The code is plain Rattle. No file uses the Rust dialect.
 
+## Worker and width checks
+
+`./run tests/worker_participation.rt` requires permission to start a helper.
+Two callbacks must overlap within two seconds. The caller can otherwise
+finish both sequentially, which would hide a broken scheduler. Run the
+refusal fixtures separately to check the supported fallback behavior.
+
+`./run tests/zero_width.rt` checks chunk numbering, contents and empty
+inputs. The executable has a ten-second timeout. The Docker path caps
+container memory at 1 GiB. A native compiler checkout uses a 128 MiB
+data limit for the executable.
+
 ## Proof coverage
 
-Of the 73 `pub fn` definitions across the four library crates, 72 have proved
+Of the 74 `pub fn` definitions across the four library crates, 73 have proved
 postconditions. `Stop::is_set` has none, because another thread can set the flag at any
 moment and contracts see nothing in an atomic. It is proved not to panic.
 This count includes functions that the crates expose to each other. Under the stated
@@ -228,11 +240,11 @@ addresses, capture drops and callback effects are runtime observations.
 
 ### How the declarations are counted
 
-The four library source trees contain 148 function declarations. Tests and examples are separate.
+The four library source trees contain 149 function declarations. Tests and examples are separate.
 
 | Declarations | Count | Guarantee |
 | --- | ---: | --- |
-| Public definitions | 72 | Explicit result or state postconditions |
+| Public definitions | 73 | Explicit result or state postconditions |
 | Private helpers with result or state contracts | 67 | Explicit result or state postconditions |
 | [`Work::run` declaration](pieces/src/lib.rt) | 1 | Requires a ready slice and specifies its change through `gives` |
 | `Work::run` implementation | 1 | Inherits the trait contract and defines `gives` through the callback's postcondition |
@@ -241,7 +253,7 @@ The four library source trees contain 148 function declarations. Tests and examp
 | `WorkerGroup` destructor | 1 | Calls shutdown and rules out panic |
 | `Stop::is_set` | 1 | Reads the flag and rules out panic. A contract sees nothing in an atomic |
 
-In total, 141 declarations have an explicit `ensures` clause. This includes the trait declaration
+In total, 142 declarations have an explicit `ensures` clause. This includes the trait declaration
 and the nonreturning worker. The other seven are six trait implementations and `Stop::is_set`. The destructor guarantees
 cover panic safety. They do not specify scheduling or the number of jobs run.
 

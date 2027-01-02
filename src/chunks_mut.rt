@@ -14,18 +14,17 @@ type Slot<'a, T, U> = (Option<(usize, &'a mut [T])>, Option<U>);
 
 impl Pool {
     /// Call `f` with the number and the items of each chunk of `width` items,
-    /// which it may change. The last chunk may be shorter. The width can't be zero.
+    /// which it may change. The last chunk may be shorter. Width zero means one.
     #[partial]
     #[never_panics]
     pub fn each_chunk<T, F>(&self, items: &mut [T], width: usize, f: F)
     where
         T: Send,
         F: Drop + Fn<0>(usize, &mut [T]) + Sync,
-        requires positive { 0 < width }
-        requires is_ready { AllReady (F-Fn.pre f) 0 width items.old }
+        requires is_ready { AllReady (F-Fn.pre f) 0 (max width 1) items.old }
         requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
         requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
-        ensures { AllDone (λ it. F-Fn.post f it tt) 0 width items }
+        ensures { AllDone (λ it. F-Fn.post f it tt) 0 (max width 1) items }
     {
         threads_pieces::each_chunk(self.threads, items, width, &f)
     }

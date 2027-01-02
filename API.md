@@ -8,15 +8,14 @@ passed by value. A pool operation waits for its work. A dedicated worker group c
 ## Choose an indexed output
 
 The [quick start at v0.1.1](https://github.com/alexvresearch/rattle-threads/blob/v0.1.1/examples/loops.rt)
-prices one order with `map_range`. Calls marked **main, unreleased** here
-or in their section headings require a main checkout. Unmarked calls are
-available in [v0.1.1](https://github.com/alexvresearch/rattle-threads/blob/v0.1.1/API.md).
+prices one order with `map_range`. See the [changelog](CHANGELOG.md)
+for additions in 0.2.0.
 
 | Call | Availability | Callback index | Storage on return | Empty input |
 | --- | --- | --- | --- | --- |
-| `map_range(start..end, f)` | v0.1.1 and main | `start + i` | Fresh vector in range order | Empty vector if `end <= start` |
-| `generate(len, f)` | main, unreleased | `i` from zero | Fresh vector of length `len` | Empty vector |
-| `fill_by_index(&mut output, f)` | main, unreleased | `i` from zero within this slice | Replaces existing values in place | No writes |
+| `map_range(start..end, f)` | v0.1.1 and later | `start + i` | Fresh vector in range order | Empty vector if `end <= start` |
+| `generate(len, f)` | v0.2.0 | `i` from zero | Fresh vector of length `len` | Empty vector |
+| `fill_by_index(&mut output, f)` | v0.2.0 | `i` from zero within this slice | Replaces existing values in place | No writes |
 
 All three skip the callback for empty input. Calls can run in any order.
 For `fill_by_index`, pass initialized elements. Spare capacity in an empty
@@ -32,11 +31,11 @@ shows how to validate an offset and count before changing any rows.
 | Call | Result |
 | --- | --- |
 | `Pool::new(threads)` | A budget that includes the caller. Zero means one. This starts no threads. |
-| `Pool::for_callers(total, callers)` (main, unreleased) | `None` for zero callers or more callers than slots. Otherwise `Some(pool)` with `pool.threads() == total - callers + 1`. Starts no threads. [Sizing shared workers](docs/README.md#choose-a-budget) |
+| `Pool::for_callers(total, callers)` | `None` for zero callers or more callers than slots. Otherwise `Some(pool)` with `pool.threads() == total - callers + 1`. Starts no threads. [Sizing shared workers](docs/README.md#choose-a-budget) |
 | `Pool::available()` | One thread for each processor that this one may use, or one if the system doesn't say. A container's processor quota isn't counted. |
 | `pool.threads()` | The budget, at least one. |
 
-## Dedicated worker groups (main, unreleased)
+## Dedicated worker groups
 
 Use [`WorkerGroup`](examples/group.rt) inside `std::thread::scope` for
 workers that must stay separate from the shared pool. Each successful
@@ -80,25 +79,25 @@ have finished.
 | Call | Result |
 | --- | --- |
 | `map(&items, f)` | `Vec` of `f(&item)`, in item order. |
-| `zip_map(&left, &right, f)` (main, unreleased) | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
-| `filter_owned(items, keep)` (main, unreleased) | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
-| `filter_map(&items, f)` (main, unreleased) | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
-| `filter_map_compact(&items, f)` (main, unreleased) | Maps each item to one optional result and collects the `Some` values in input order. Workers can pack matches in parallel. Empty input and no matches both give an empty vector. |
-| `compact(decisions)` (main, unreleased) | Consumes a `Vec<Option<U>>`. Moves the values inside `Some` into a vector in input order. Empty and all-`None` inputs both give an empty vector. |
+| `zip_map(&left, &right, f)` | `Ok(Vec)` of `f(&left[i], &right[i])` in index order. The item types may differ. Unequal lengths return `Err(LengthMismatch { left, right })` with both lengths before any callback. Two empty slices give an empty vector. |
+| `filter_owned(items, keep)` | Consumes a vector, calls `keep(&item)` once per item, and returns the matching items in order. Drops rejected items. Empty input and no matches give an empty vector. |
+| `filter_map(&items, f)` | Calls `f(&item)` once per item. Returns a vector of the values inside `Some` in input order, skipping `None`. Empty input and no matches both give an empty vector. |
+| `filter_map_compact(&items, f)` | Maps each item to one optional result and collects the `Some` values in input order. Workers can pack matches in parallel. Empty input and no matches both give an empty vector. |
+| `compact(decisions)` | Consumes a `Vec<Option<U>>`. Moves the values inside `Some` into a vector in input order. Empty and all-`None` inputs both give an empty vector. |
 | `map_owned(items, f)` | Moves each item into its call. Returns the results in input order. |
 | `map_range(start..end, f)` | `Vec` of `f(index)`, in order. A range that ends before it starts is empty. |
-| `generate(len, f)` (main, unreleased) | Returns a fresh vector with `f(i)` at each index in `0..len`. Writes directly into the final storage. Zero length makes no calls. |
-| `fill_by_index(&mut output, f)` (main, unreleased) | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
+| `generate(len, f)` | Returns a fresh vector with `f(i)` at each index in `0..len`. Writes directly into the final storage. Zero length makes no calls. |
+| `fill_by_index(&mut output, f)` | Replaces each `output[i]` with `f(i)` directly. Indices start at zero within the supplied slice. An empty slice makes no calls. |
 | `each(&items, f)`, `each_mut(&mut items, f)`, `each_index(start..end, f)` | Calls `f` once for each, in any order. |
 | `map_reduce(&items, f, combine)` | `Some` of all the `f(&item)`, combined in item order. `None` for no items. |
 
-On main (unreleased), `Pool::map`, `Pool::map_owned` and `Pool::map_range`
+Since 0.2.0, `Pool::map`, `Pool::map_owned` and `Pool::map_range`
 write parallel results directly into the final vector. Callbacks can run in
 any order. For `start..end`, output position `i` holds the result for
 `start + i`. All three keep the serial loop with a budget of one or fewer
 than two results.
 
-On main, use [`map_owned`](examples/loops.rt) when the callback needs ownership.
+Use [`map_owned`](examples/loops.rt) when the callback needs ownership.
 The parallel path still splits the input into batches. Each batch gets
 a disjoint slice of the final vector with one slot per input. The proof
 checks that every slot holds its corresponding result before conversion
@@ -161,7 +160,7 @@ drops per index and check for zero calls on a mismatch.
 `a + (b + c)`, as with floats, then the result can depend on the budget. Use `fold_chunks`
 when it mustn't.
 
-## Search (main, unreleased)
+## Search
 
 | Call | Result | Empty slice |
 | --- | --- | --- |
@@ -190,11 +189,16 @@ Chunks lie side by side, and the last one may be shorter.
 | --- | --- |
 | `map_chunks(&items, width, f)` | `Vec` of `f(part)`, in order. |
 | `fold_chunks(&items, width, initial, summarize, merge)` | Runs `summarize(part)` in parallel, then `merge(total, summary)` on the caller from left to right. The budget makes no difference to the result. |
-| `each_chunk(&mut items, width, f)` | Calls `f(number, part)`. The width can't be zero. |
+| `each_chunk(&mut items, width, f)` | Calls `f(number, part)`. Width zero means one on main. |
 | `map_chunks_mut(&mut items, width, f)` | `Vec` of `f(start, part)`, where `start` is the chunk's place in `items`. |
 | `weighted_chunks(&costs)` | `Some` of up to `threads()` ranges `(start, end)` with fair shares of the costs, or `None` if their sum is above `usize::MAX`. |
 
-Except for `each_chunk`, a width of zero means one.
+A width of zero means one, including for `threads_loops::partition` and
+`threads_pieces::each_chunk`. Empty inputs produce no chunks.
+
+In 0.2.0 and earlier, pass a positive width to `each_chunk` and
+`threads_loops::partition`. An unproved caller passing zero on nonempty
+input could keep allocating chunks without consuming any items.
 
 ## Jobs
 
@@ -206,12 +210,12 @@ Except for `each_chunk`, a width of zero means one.
 | `scope.spawn(work)` | Starts a job, and gives a `Handle`. With a budget of one, the job runs at once. |
 | `handle.join()` | The job's result. If no thread has begun the job, it runs here. |
 | `handle.try_join()` | `Ok` of the result if it is there, or `Err` with the same handle to poll or join later. |
-| `threads::join_handles(handles)` (main, unreleased) | Consumes a vector of handles of one type. Returns their answers in handle order, or an empty vector for no handles. |
-| `handle.is_finished()` (main, unreleased) | Whether the job has returned, even if its answer was taken since. It never waits. |
-| `scope.jobs()` (main, unreleased) | A group of jobs that share a closure type. |
+| `threads::join_handles(handles)` | Consumes a vector of handles of one type. Returns their answers in handle order, or an empty vector for no handles. |
+| `handle.is_finished()` | Whether the job has returned, even if its answer was taken since. It never waits. |
+| `scope.jobs()` | A group of jobs that share a closure type. |
 | `group.spawn(work)` | Starts a job as `scope.spawn` does, and remembers it. |
 | `group.finish()` | Returns the number of jobs once all of them are done, also those whose handles were dropped. |
-| `handle.join_with(caller)` (main, unreleased) | Runs `caller()` here, then collects the job. Returns `(job_result, caller_result)`. |
+| `handle.join_with(caller)` | Runs `caller()` here, then collects the job. Returns `(job_result, caller_result)`. |
 | `together(work)` | Calls `work()` `threads()` times in all, on as many threads as come. |
 
 Only the scope owner submits jobs through its mutable reference.
@@ -238,7 +242,7 @@ pending afterwards, the caller runs it or waits for the worker that took it.
 Keep the two tasks independent. With a budget of one, `spawn` completes
 before the caller's closure starts.
 
-### Groups of jobs (main, unreleased)
+### Groups of jobs
 
 Use a [group](examples/jobs.rt) when you want all of a kind of job done at some
 point inside the scope, and don't want to keep handles. `finish` first runs what
@@ -248,7 +252,7 @@ one for each closure type. It holds a record of every job until then, even of
 those you joined. Don't call `finish` while a job of the scope waits for
 something that this thread does afterwards.
 
-### Discovery (main, unreleased)
+### Discovery
 
 Use [`threads::Discovery`](examples/task_tree.rt) to check the IDs in a
 single owner's queue. Each ID can move from unseen to pending, claimed
@@ -280,7 +284,7 @@ joining or waiting. The owner must associate each ID with the right job.
 
 The calls above run all work even after an error. The lowest index wins.
 
-### Skip later windows on error (main, unreleased)
+### Skip later windows on error
 
 | Call | Result |
 | --- | --- |
@@ -295,7 +299,7 @@ without calling them, along with every successful value and every other
 error. Jobs in the failed window can run in any order. At a budget of one,
 the first failure stops the batch immediately. Job effects are permanent.
 
-The two map methods run one window at a time, like [search](#search-main-unreleased).
+The two map methods run one window at a time, like [search](#search).
 A budget of one stops at the first failure. Larger budgets run the entire
 current window of up to 1,024 items, even if its first item fails. Later
 windows never start after an error. Callbacks within a window may run in

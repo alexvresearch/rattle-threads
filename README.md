@@ -24,14 +24,20 @@
 
 The [proofs](CONTRIBUTING.md#proof-coverage) show that each returned result belongs
 to the right input, in order. If the system refuses a shared worker, the caller does
-the work itself. A callback can still block. The standard library gives no
-termination guarantee for scoped threads.
+the work itself. The crate declares `#![total]`, but operations that run
+callbacks, including `map`, `join`, `scope` and reductions, are `#[partial]`.
+Their termination is unproved even if every callback returns.
 
-In 0.2.0, [dedicated worker groups](API.md#dedicated-worker-groups-main-unreleased)
+Shared helper threads serve the whole process. Dropping a `Pool` does
+not stop them. They remain available until the process exits.
+
+In 0.2.0, [dedicated worker groups](API.md#dedicated-worker-groups)
 offer separate threads with group labels and explicit shutdown.
 A refused start closes the group and drains earlier workers.
 
-[Version 0.2.0](CHANGELOG.md) includes the features marked as available on main.
+**Using 0.2.0?** Pass a positive width to `each_chunk` and
+`threads_loops::partition`. Without proofs, zero can cause an endless loop
+on a nonempty slice. The current source treats zero as one.
 
 ## Quick start
 
@@ -94,7 +100,7 @@ rounded [1000, 1900, 1000, 1400]
 
 Run one with `./run examples/scope.rt`.
 
-On main, the [sensor example](examples/sensors/README.md) uses four local libraries to
+The [sensor example](examples/sensors/README.md) uses four local libraries to
 decode readings, compare sparse and dense scores, and list alerts in sample
 order. It has its own runner.
 

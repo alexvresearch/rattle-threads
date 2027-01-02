@@ -1,0 +1,31 @@
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use std::time::Instant;
+use threads::Pool;
+
+// The first callback cannot observe the second before returning unless
+// another thread runs it. A two-slot pool includes the calling thread.
+fn helpers(workers: usize) -> usize {
+    let arrivals = AtomicUsize::new(0);
+    let overlap = AtomicUsize::new(0);
+    Pool::new(workers).together(|| {
+        if arrivals.fetch_add(1, SeqCst) == 0 && workers > 1 {
+            let start = Instant::now();
+            while start.elapsed().as_nanos() < 2_000_000_000 {
+                if arrivals.load(SeqCst) > 1 {
+                    overlap.fetch_add(1, SeqCst);
+                    break;
+                }
+                std::thread::yield_now();
+            }
+        }
+    });
+    assert_eq!(arrivals.load(SeqCst), workers);
+    overlap.load(SeqCst)
+}
+
+fn main() {
+    assert_eq!(helpers(1), 0);
+    let observed = helpers(2);
+    println!("noncaller workers: {observed}");
+    assert_eq!(observed, 1);
+}

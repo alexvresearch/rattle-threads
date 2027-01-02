@@ -180,14 +180,20 @@ fold-summaries-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
 pub fold-summaries-map-requires-clause-accepts : needs.fold-summaries-map-requires-clause-accepts-goal
 fold-summaries-map-requires-clause-accepts g it =
     let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
+    let width : max it.args.width 1 ≡ it.args.width = omega only it.requires.positive in
+    let parts = subst (λ w. Partition (λ part. part.now) w it.partition-parts.result it.args.items.now)
+      width it.partition-parts.ensures.value in
     ready-parts (λ part. part.now) _ it.args.width it.deref.result.now it.args.items.now
-      it.requires.positive (rw same it.partition-parts.ensures.value)
+      it.requires.positive (rw same parts)
       (λ part some short. record { lower = record { ready = it.requires.accepts part some short; }; })
 
 pub fold-summaries-returns : needs.fold-summaries-returns-goal
 fold-summaries-returns g it =
     let same : it.deref.result.now ≡ it.partition-parts.result = grind default_tactic in
-    (it.deref.result.now, rw same it.partition-parts.ensures.value,
+    let width : max it.args.width 1 ≡ it.args.width = omega only it.requires.positive in
+    let parts = subst (λ w. Partition (λ part. part.now) w it.partition-parts.result it.args.items.now)
+      width it.partition-parts.ensures.value in
+    (it.deref.result.now, rw same parts,
       paired-post _ (λ part value. g.F-Fn.post it.args.f.now part value)
         it.deref.result.now it.map.result it.map.ensures.value (λ part value post. post.lower))
 
